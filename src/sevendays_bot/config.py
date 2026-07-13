@@ -87,6 +87,7 @@ def _time_of_day(name: str, default: str) -> tuple[int, int]:
 
 @dataclass(frozen=True)
 class Config:
+    discord_enabled: bool
     discord_token: str
     discord_channel_id: int
     ping_role_id: int | None
@@ -131,10 +132,15 @@ class Config:
 
         dry_run = _bool("DRY_RUN", False)
 
-        # Discord credentials are only mandatory when we're actually going to post. The offline
-        # tools (replay, sniff) don't need them, and neither does DRY_RUN — the whole point of
-        # that mode is to validate the parser against the live server before Discord is set up.
-        if require_discord and not dry_run:
+        # Two independent things, deliberately not conflated:
+        #   DRY_RUN         → don't touch ANYTHING (no Discord, no `say`, no teleports)
+        #   DISCORD_ENABLED → run the game-side bot for real, but stay off Discord
+        # The second is what lets you test `say` and `teleportplayer` against the live server
+        # without having a Discord app set up yet.
+        discord_enabled = _bool("DISCORD_ENABLED", True) and not dry_run
+
+        # Credentials are only mandatory when we're actually going to post.
+        if require_discord and discord_enabled:
             token = _required("DISCORD_TOKEN")
             channel_id = int(_required("DISCORD_CHANNEL_ID"))
         else:
@@ -142,6 +148,7 @@ class Config:
             channel_id = _int("DISCORD_CHANNEL_ID", 0)
 
         return cls(
+            discord_enabled=discord_enabled,
             discord_token=token,
             discord_channel_id=channel_id,
             ping_role_id=_optional_int("PING_ROLE_ID"),

@@ -12,6 +12,7 @@ from sevendays_bot.telnet.events import PlayerListEntry
 
 def make_config(**overrides) -> Config:
     defaults = dict(
+        discord_enabled=True,
         discord_token="test",
         discord_channel_id=1,
         ping_role_id=None,

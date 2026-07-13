@@ -49,10 +49,11 @@ class DiscordPublisher:
         self._bus.subscribe(ServerRestartWarning, self._on_restart)
 
     async def run(self) -> None:
-        # Under DRY_RUN we never post, so we don't connect at all — otherwise you'd need a
-        # valid Discord token just to point the bot at the game server and watch it parse.
-        if self._cfg.dry_run:
-            log.info("Discord desactivado (DRY_RUN). Los avisos se muestran solo en el log.")
+        # Don't even connect when Discord is off (DISCORD_ENABLED=false, or DRY_RUN). Otherwise
+        # a missing or stale token would crash the bot on startup even though nothing is ever
+        # going to be posted.
+        if not self._cfg.discord_enabled:
+            log.info("Discord desactivado. Los avisos se muestran solo en el log y en el juego.")
             return
         await self.client.start(self._cfg.discord_token)
 
@@ -87,8 +88,11 @@ class DiscordPublisher:
     # ── sending ─────────────────────────────────────────────────────────────
 
     async def _post(self, embed: discord.Embed, *, ping: bool = False) -> None:
-        if self._cfg.dry_run:
-            log.info("[DRY_RUN] %s | %s", embed.title, embed.description or "")
+        if not self._cfg.discord_enabled:
+            # There's no gateway connection in this mode, so `wait_until_ready()` below would
+            # block forever. Log the announcement and stop here.
+            prefix = "[DRY_RUN]" if self._cfg.dry_run else "[SIN DISCORD]"
+            log.info("%s %s | %s", prefix, embed.title, embed.description or "")
             return
 
         channel = await self._resolve_channel()

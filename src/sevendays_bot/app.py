@@ -39,6 +39,11 @@ async def main() -> None:
             "DRY_RUN activo: no se publica en Discord, no se manda `say` al juego y no se "
             "teletransporta a nadie. Solo se lee y se loguea."
         )
+    elif not cfg.discord_enabled:
+        log.warning(
+            "DISCORD_ENABLED=false: el bot actúa sobre el JUEGO de verdad (say, teleports) "
+            "pero no publica nada en Discord."
+        )
 
     bus = EventBus()
     db = await Database.connect(cfg.db_path)
