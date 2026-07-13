@@ -29,7 +29,7 @@ def make_config(**overrides) -> Config:
         color_info="00FF00",
         color_bloodmoon="FF0000",
         private_messages_enabled=True,
-        private_message_command='pm {target} "{text}"',
+        private_message_command='sayplayer {target} "{text}"',
         timezone="Europe/Madrid",
         restart_enabled=True,
         restart_time=(9, 0),

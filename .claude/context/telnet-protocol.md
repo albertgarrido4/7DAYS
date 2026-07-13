@@ -66,8 +66,18 @@ Todos los comandos se envían terminados en `\r\n`.
 | `lp` | `listplayers` | Jugadores online: kills de zombis, **posición** y **vida** | ✅ `VERIFIED` |
 | `gg` | `getgamepref` | Preferencias del server (BloodMoonFrequency, etc.) | ✅ `VERIFIED` |
 | `version` | | Versión del server (útil para diagnosticar el parser) | ✅ `VERIFIED` |
-| `say "<msg>"` | | Mandar mensaje al chat del juego | ✅ `VERIFIED` |
+| `say "<msg>"` | | Mandar mensaje al chat global | ✅ `VERIFIED` |
+| `sayplayer <playername\|entityid> <msg>` | | Mensaje **privado** a un jugador | ✅ `VERIFIED` |
 | `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ✅ `VERIFIED` |
+
+### `sayplayer` y los colores
+
+`sayplayer` acepta nombre **o** entity id. **Usamos siempre el entity id**: un nombre con
+espacios partiría el argumento y el resto del mensaje se leería como comandos sueltos.
+
+El chat renderiza rich text de Unity: `[RRGGBB]texto[-]` (el `[-]` vuelve al color anterior).
+Se aplica el color **después** de sanear el texto, para que un string que venga de un jugador
+no pueda colar una etiqueta propia.
 
 ### `say` — inyección de comandos
 

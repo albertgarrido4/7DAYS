@@ -181,8 +181,11 @@ class Config:
             color_info=_hex_colour("COLOR_INFO", "00FF00"),
             color_bloodmoon=_hex_colour("COLOR_BLOODMOON", "FF0000"),
             private_messages_enabled=_bool("PRIVATE_MESSAGES_ENABLED", True),
+            # `sayplayer <playername|entityid> <message>` — confirmed against the real server
+            # (7DTD V 3.0.0). We always pass the entity id, never the name: names can contain
+            # spaces and would split the argument.
             private_message_command=os.getenv(
-                "PRIVATE_MESSAGE_COMMAND", 'pm {target} "{text}"'
+                "PRIVATE_MESSAGE_COMMAND", 'sayplayer {target} "{text}"'
             ).strip(),
             timezone=os.getenv("TIMEZONE", "Europe/Madrid").strip(),
             restart_enabled=_bool("RESTART_ENABLED", True),

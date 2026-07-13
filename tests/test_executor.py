@@ -54,12 +54,23 @@ async def test_say_goes_out_coloured(executor):
 # ── mensajes privados ───────────────────────────────────────────────────────
 
 
-async def test_private_message_uses_the_configured_command(executor):
+async def test_private_message_uses_sayplayer(executor):
+    """`sayplayer <playername|entityid> <message>` — confirmado contra el server real."""
     bus, client = executor()
     await bus.publish(
         PrivateMessage(target="171", player_name="Albert", text="3...", color="00FF00")
     )
-    assert client.sent == ['pm 171 "[00FF00]3...[-]"']
+    assert client.sent == ['sayplayer 171 "[00FF00]3...[-]"']
+
+
+async def test_private_message_targets_the_entity_id_never_the_name(executor):
+    """`sayplayer` acepta nombre o entity id. Usamos SIEMPRE el id: un nombre con espacios
+    partiría el argumento y el mensaje se interpretaría como comandos sueltos."""
+    bus, client = executor()
+    await bus.publish(
+        PrivateMessage(target="171", player_name="El Tio Albert", text="hola")
+    )
+    assert client.sent == ['sayplayer 171 "hola"']
 
 
 async def test_private_message_falls_back_to_global_say_when_unavailable(executor):
