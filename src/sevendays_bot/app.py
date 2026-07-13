@@ -35,7 +35,10 @@ async def main() -> None:
     setup_logging(cfg.log_level)
 
     if cfg.dry_run:
-        log.warning("DRY_RUN activo: no se publicará nada en Discord.")
+        log.warning(
+            "DRY_RUN activo: no se publica en Discord, no se manda `say` al juego y no se "
+            "teletransporta a nadie. Solo se lee y se loguea."
+        )
 
     bus = EventBus()
     db = await Database.connect(cfg.db_path)
@@ -62,7 +65,7 @@ async def main() -> None:
 
     # ── transport ───────────────────────────────────────────────────────────
     telnet = TelnetClient(cfg, bus)
-    executor = TelnetExecutor(telnet, bus)
+    executor = TelnetExecutor(telnet, bus, cfg)
     executor.register()
     poller = Poller(telnet, cfg)
 

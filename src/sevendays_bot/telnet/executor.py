@@ -10,6 +10,7 @@ import logging
 
 from ..bus import EventBus
 from ..commands import RequestPlayerList, Say, TeleportPlayer
+from ..config import Config
 from .client import TelnetClient
 
 log = logging.getLogger(__name__)
@@ -29,26 +30,40 @@ def sanitise_say(text: str) -> str:
 
 
 class TelnetExecutor:
-    def __init__(self, client: TelnetClient, bus: EventBus) -> None:
+    def __init__(self, client: TelnetClient, bus: EventBus, cfg: Config) -> None:
         self._client = client
         self._bus = bus
+        self._cfg = cfg
 
     def register(self) -> None:
         self._bus.subscribe(Say, self._on_say)
         self._bus.subscribe(TeleportPlayer, self._on_teleport)
         self._bus.subscribe(RequestPlayerList, self._on_request_players)
 
+    async def _write(self, command: str) -> None:
+        """Every write to the game server goes through here.
+
+        DRY_RUN has to bite at this exact point, not only in the Discord publisher: a "dry run"
+        that still moves players around and spams the in-game chat isn't a dry run.
+        """
+        if self._cfg.dry_run:
+            log.info("[DRY_RUN] no se envía: %s", command)
+            return
+        await self._client.send(command)
+
     async def _on_say(self, command: Say) -> None:
-        await self._client.send(f'say "{sanitise_say(command.text)}"')
+        await self._write(f'say "{sanitise_say(command.text)}"')
 
     async def _on_teleport(self, command: TeleportPlayer) -> None:
         pos = command.position
         # `teleportplayer <target> <x> <y> <z>`; integers are what the console expects.
-        await self._client.send(
+        log.info("Teletransportando %s a %s", command.target, pos)
+        await self._write(
             f"teleportplayer {command.target} "
             f"{round(pos.x)} {round(pos.y)} {round(pos.z)}"
         )
-        log.info("Teletransportando %s a %s", command.target, pos)
 
     async def _on_request_players(self, _: RequestPlayerList) -> None:
+        # NOT routed through _write: `lp` is a read. It must keep working under DRY_RUN, or the
+        # teleport warmup would have nothing to compare and every dry-run TP would "cancel".
         await self._client.send("lp")
