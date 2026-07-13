@@ -1,0 +1,49 @@
+*** SINTÉTICO — NO ES UNA CAPTURA REAL ***
+*** Escrito a mano para que el replay tenga algo que masticar antes de tener acceso
+*** al servidor. Los formatos son los que ESPERAMOS, no los que sabemos.
+*** Sustitúyelo por una captura real:
+***   python -m sevendays_bot.tools.sniff --out samples/live.log --duration 300
+2024-05-01T18:00:00 1000.000 INF Game version: V 1.0 (b333) Compatibility Version: V 1.0
+GamePref.BloodMoonEnemyCount = 8
+GamePref.BloodMoonFrequency = 7
+GamePref.BloodMoonRange = 0
+GamePref.BloodMoonWarning = 8
+GamePref.DayNightLength = 60
+GamePref.DayLightLength = 18
+Day 5, 12:00
+1. id=171, Albert, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, health=100, deaths=2, zombies=340, players=0, score=340, level=25, pltfmid=Steam_76561198000000001, crossid=EOS_0002aaa, ip=10.0.0.5, ping=28
+2. id=172, Marta, pos=(12.1, 40.0, 55.2), rot=(0.0, 33.0, 0.0), remote=True, health=95, deaths=1, zombies=280, players=0, score=280, level=22, pltfmid=Steam_76561198000000002, crossid=EOS_0002bbb, ip=10.0.0.6, ping=31
+Total of 2 in the game
+2024-05-01T18:05:00 1300.000 INF Time: 60.00m FPS: 58.20 Heap: 900.1MB Max: 1500.0MB Chunks: 420 CGO: 0 Ply: 2 Zom: 6 Ent: 12 (6) Items: 1 CO: 1 RSS: 3000.0MB
+2024-05-01T18:06:11 1371.000 INF Chat (from 'Steam_76561198000000002', entity id '172', to 'Global'): 'Marta': quedan 2 dias, a farmear hormigon
+Day 6, 09:00
+2024-05-01T19:00:00 1600.000 INF GMSG: Player 'Nil' joined the game
+1. id=171, Albert, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, health=100, deaths=2, zombies=352, players=0, score=352, level=25, pltfmid=Steam_76561198000000001, crossid=EOS_0002aaa, ip=10.0.0.5, ping=28
+2. id=172, Marta, pos=(12.1, 40.0, 55.2), rot=(0.0, 33.0, 0.0), remote=True, health=95, deaths=1, zombies=291, players=0, score=291, level=22, pltfmid=Steam_76561198000000002, crossid=EOS_0002bbb, ip=10.0.0.6, ping=31
+3. id=173, Nil, pos=(3.0, 41.0, -20.0), rot=(0.0, 0.0, 0.0), remote=True, health=100, deaths=0, zombies=95, players=0, score=95, level=14, pltfmid=Steam_76561198000000003, crossid=EOS_0002ccc, ip=10.0.0.7, ping=45
+Total of 3 in the game
+Day 7, 08:00
+Day 7, 21:00
+1. id=171, Albert, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, health=100, deaths=2, zombies=360, players=0, score=360, level=25, pltfmid=Steam_76561198000000001, crossid=EOS_0002aaa, ip=10.0.0.5, ping=28
+2. id=172, Marta, pos=(12.1, 40.0, 55.2), rot=(0.0, 33.0, 0.0), remote=True, health=100, deaths=1, zombies=300, players=0, score=300, level=22, pltfmid=Steam_76561198000000002, crossid=EOS_0002bbb, ip=10.0.0.6, ping=31
+3. id=173, Nil, pos=(3.0, 41.0, -20.0), rot=(0.0, 0.0, 0.0), remote=True, health=100, deaths=0, zombies=100, players=0, score=100, level=14, pltfmid=Steam_76561198000000003, crossid=EOS_0002ccc, ip=10.0.0.7, ping=45
+Total of 3 in the game
+Day 7, 22:00
+2024-05-01T22:00:05 5000.000 INF Time: 60.00m FPS: 41.10 Heap: 1200.5MB Max: 1500.0MB Chunks: 500 CGO: 0 Ply: 3 Zom: 64 Ent: 70 (64) Items: 2 CO: 1 RSS: 4100.0MB
+2024-05-01T22:30:00 5200.000 INF GMSG: Player 'Nil' died
+1. id=171, Albert, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, health=68, deaths=2, zombies=412, players=0, score=412, level=25, pltfmid=Steam_76561198000000001, crossid=EOS_0002aaa, ip=10.0.0.5, ping=28
+2. id=172, Marta, pos=(12.1, 40.0, 55.2), rot=(0.0, 33.0, 0.0), remote=True, health=80, deaths=1, zombies=344, players=0, score=344, level=22, pltfmid=Steam_76561198000000002, crossid=EOS_0002bbb, ip=10.0.0.6, ping=31
+3. id=173, Nil, pos=(3.0, 41.0, -20.0), rot=(0.0, 0.0, 0.0), remote=True, health=30, deaths=1, zombies=118, players=0, score=118, level=14, pltfmid=Steam_76561198000000003, crossid=EOS_0002ccc, ip=10.0.0.7, ping=45
+Total of 3 in the game
+Day 8, 02:00
+1. id=171, Albert, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, health=52, deaths=2, zombies=488, players=0, score=488, level=25, pltfmid=Steam_76561198000000001, crossid=EOS_0002aaa, ip=10.0.0.5, ping=28
+2. id=172, Marta, pos=(12.1, 40.0, 55.2), rot=(0.0, 33.0, 0.0), remote=True, health=44, deaths=1, zombies=401, players=0, score=401, level=22, pltfmid=Steam_76561198000000002, crossid=EOS_0002bbb, ip=10.0.0.6, ping=31
+3. id=173, Nil, pos=(3.0, 41.0, -20.0), rot=(0.0, 0.0, 0.0), remote=True, health=61, deaths=2, zombies=131, players=0, score=131, level=14, pltfmid=Steam_76561198000000003, crossid=EOS_0002ccc, ip=10.0.0.7, ping=45
+Total of 3 in the game
+Day 8, 03:50
+1. id=171, Albert, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, health=52, deaths=2, zombies=503, players=0, score=503, level=25, pltfmid=Steam_76561198000000001, crossid=EOS_0002aaa, ip=10.0.0.5, ping=28
+2. id=172, Marta, pos=(12.1, 40.0, 55.2), rot=(0.0, 33.0, 0.0), remote=True, health=44, deaths=1, zombies=418, players=0, score=418, level=22, pltfmid=Steam_76561198000000002, crossid=EOS_0002bbb, ip=10.0.0.6, ping=31
+3. id=173, Nil, pos=(3.0, 41.0, -20.0), rot=(0.0, 0.0, 0.0), remote=True, health=61, deaths=2, zombies=140, players=0, score=140, level=14, pltfmid=Steam_76561198000000003, crossid=EOS_0002ccc, ip=10.0.0.7, ping=45
+Total of 3 in the game
+Day 8, 04:00
+2024-05-02T04:00:10 9000.000 INF Chat (from 'Server', entity id '-1', to 'Global'): 'Server': La horda ha terminado

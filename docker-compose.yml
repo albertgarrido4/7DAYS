@@ -1,0 +1,11 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+    # Si el servidor de 7DTD corre en ESTA misma máquina (fuera de Docker), el 127.0.0.1 del
+    # contenedor no es el del host. Descomenta esto y pon TELNET_HOST=host.docker.internal:
+    # extra_hosts:
+    #   - "host.docker.internal:host-gateway"

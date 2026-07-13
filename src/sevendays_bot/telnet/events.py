@@ -1,0 +1,122 @@
+"""Typed events produced by the telnet parser.
+
+These mirror what the *server* says. Anything derived (blood moon state, rankings) lives in
+`domain/`, not here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class GameTime:
+    """Response to `gt`. The only clock the bot trusts."""
+
+    day: int
+    hour: int
+    minute: int
+
+    @property
+    def total_minutes(self) -> int:
+        """Absolute in-game minutes. Monotonic — safe to compare across days."""
+        return self.day * 24 * 60 + self.hour * 60 + self.minute
+
+    def __str__(self) -> str:
+        return f"Día {self.day}, {self.hour:02d}:{self.minute:02d}"
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerListEntry:
+    """One line of `lp`.
+
+    `zombie_kills` is the player's *cumulative* zombie kill counter for the whole save, not a
+    per-horde value. The horde ranking is the delta of this field. See
+    .claude/context/telnet-protocol.md.
+    """
+
+    entity_id: int
+    name: str
+    platform_id: str | None
+    zombie_kills: int
+    player_kills: int
+    deaths: int
+    level: int | None = None
+    health: int | None = None
+    ping: int | None = None
+
+    @property
+    def key(self) -> str:
+        """Canonical identity. Falls back to the entity id, which is only session-stable."""
+        return self.platform_id or f"eid:{self.entity_id}"
+
+    @property
+    def is_stable(self) -> bool:
+        """True when the identity survives a reconnect (i.e. we have a platform id)."""
+        return self.platform_id is not None
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerListEnd:
+    """`Total of N in the game` — marks the end of an `lp` response."""
+
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class GamePref:
+    """One line of `gg`, e.g. `GamePref.BloodMoonFrequency = 7`."""
+
+    name: str
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerJoined:
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerLeft:
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerDied:
+    name: str
+    killer: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChatMessage:
+    sender: str
+    text: str
+    channel: str = "Global"
+    platform_id: str | None = None
+    entity_id: int | None = None
+
+    @property
+    def is_from_server(self) -> bool:
+        """True for the echo of our own `say` command. Never forward these: it loops."""
+        return self.entity_id == -1 or self.platform_id == "Server" or self.sender == "Server"
+
+
+@dataclass(frozen=True, slots=True)
+class ServerStatus:
+    """Periodic `Time: ... Ply: N Zom: N` line.
+
+    UNVERIFIED format — corroboration only, never a trigger. See decision D2.
+    """
+
+    players: int
+    zombies: int
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionEstablished:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionLost:
+    reason: str

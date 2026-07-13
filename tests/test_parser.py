@@ -1,0 +1,161 @@
+"""Parser tests.
+
+Every line here should be a LITERAL copy from a real capture in `samples/`. Right now they're
+copied from the synthetic `samples/example.log` — when a real capture lands, replace them and
+flip the confidence tags in .claude/context/telnet-protocol.md.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from sevendays_bot.telnet.events import (
+    ChatMessage,
+    GamePref,
+    GameTime,
+    PlayerDied,
+    PlayerJoined,
+    PlayerLeft,
+    PlayerListEnd,
+    PlayerListEntry,
+    ServerStatus,
+)
+from sevendays_bot.telnet.parser import parse_line
+
+LP_LINE = (
+    "1. id=171, Albert, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, "
+    "health=100, deaths=2, zombies=340, players=1, score=340, level=25, "
+    "pltfmid=Steam_76561198000000001, crossid=EOS_0002aaa, ip=10.0.0.5, ping=28"
+)
+
+
+def test_game_time():
+    event = parse_line("Day 7, 21:35")
+    assert event == GameTime(day=7, hour=21, minute=35)
+    assert event.total_minutes == 7 * 1440 + 21 * 60 + 35
+
+
+def test_game_time_with_log_prefix():
+    assert parse_line("2024-05-01T21:34:56 12345.678 INF Day 7, 21:35") == GameTime(7, 21, 35)
+
+
+def test_game_time_rejects_impossible_clock():
+    assert parse_line("Day 7, 99:99") is None
+
+
+def test_player_list_entry():
+    event = parse_line(LP_LINE)
+    assert isinstance(event, PlayerListEntry)
+    assert event.entity_id == 171
+    assert event.name == "Albert"
+    assert event.zombie_kills == 340
+    assert event.player_kills == 1
+    assert event.deaths == 2
+    assert event.level == 25
+    assert event.ping == 28
+    assert event.platform_id == "Steam_76561198000000001"
+    assert event.key == "Steam_76561198000000001"
+    assert event.is_stable
+
+
+def test_player_list_entry_survives_an_unknown_extra_field():
+    """A future 7DTD version adding a field must not break the match — that's the whole reason
+    the regex only anchors up to `pos=` and then reads loose key=value pairs."""
+    line = LP_LINE.replace("level=25", "level=25, brandnewfield=42")
+    event = parse_line(line)
+    assert isinstance(event, PlayerListEntry)
+    assert event.zombie_kills == 340
+
+
+def test_player_list_entry_with_spaces_in_name():
+    line = LP_LINE.replace("Albert", "El Tio Albert")
+    event = parse_line(line)
+    assert isinstance(event, PlayerListEntry)
+    assert event.name == "El Tio Albert"
+
+
+def test_player_list_entry_without_platform_id_falls_back_to_entity_id():
+    line = LP_LINE.replace("pltfmid=Steam_76561198000000001, ", "")
+    event = parse_line(line)
+    assert isinstance(event, PlayerListEntry)
+    assert event.platform_id is None
+    assert event.key == "eid:171"
+    assert not event.is_stable
+
+
+def test_player_list_entry_without_zombie_counter_is_useless():
+    # No `zombies=` → we can't score with it, so it's not an event we care about.
+    line = LP_LINE.replace("zombies=340, ", "")
+    assert parse_line(line) is None
+
+
+def test_player_list_total():
+    assert parse_line("Total of 3 in the game") == PlayerListEnd(total=3)
+
+
+def test_game_pref():
+    assert parse_line("GamePref.BloodMoonFrequency = 7") == GamePref("BloodMoonFrequency", "7")
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("GMSG: Player 'Albert' joined the game", PlayerJoined("Albert")),
+        ("GMSG: Player 'Albert' left the game", PlayerLeft("Albert")),
+        ("GMSG: Player 'Albert' died", PlayerDied("Albert")),
+        ("GMSG: Player 'Albert' killed by 'Marta'", PlayerDied("Albert", killer="Marta")),
+    ],
+)
+def test_gmsg_events(line, expected):
+    assert parse_line(line) == expected
+
+
+def test_chat_message():
+    line = (
+        "Chat (from 'Steam_76561198000000002', entity id '172', to 'Global'): "
+        "'Marta': hola que tal"
+    )
+    event = parse_line(line)
+    assert event == ChatMessage(
+        sender="Marta",
+        text="hola que tal",
+        channel="Global",
+        platform_id="Steam_76561198000000002",
+        entity_id=172,
+    )
+    assert not event.is_from_server
+
+
+def test_chat_from_server_is_flagged():
+    """The echo of our own `say`. Forwarding this to Discord would create a loop."""
+    line = "Chat (from 'Server', entity id '-1', to 'Global'): 'Server': aviso"
+    event = parse_line(line)
+    assert isinstance(event, ChatMessage)
+    assert event.is_from_server
+
+
+def test_server_status():
+    line = (
+        "Time: 60.00m FPS: 41.10 Heap: 1200.5MB Max: 1500.0MB Chunks: 500 CGO: 0 "
+        "Ply: 3 Zom: 64 Ent: 70 (64) Items: 2 CO: 1 RSS: 4100.0MB"
+    )
+    assert parse_line(line) == ServerStatus(players=3, zombies=64)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "",
+        "   ",
+        "basura aleatoria",
+        "2024-05-01T21:34:56 12345.678 WRN Something odd happened",
+        "Day",
+        "Day x, y:z",
+        "1. id=abc, roto",
+        "GMSG: algo que no reconocemos",
+        "Chat (formato raro)",
+        "1. id=171, Albert, pos=(1,2,3), zombies=no_es_un_numero",
+    ],
+)
+def test_never_raises_and_returns_none_for_junk(line):
+    assert parse_line(line) is None

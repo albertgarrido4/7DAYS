@@ -1,0 +1,38 @@
+[project]
+name = "sevendays-bot"
+version = "0.1.0"
+description = "Discord bot for a private 7 Days to Die server: blood moon alerts and post-horde kill reports, driven by the server's telnet log stream."
+requires-python = ">=3.11"
+dependencies = [
+    "discord.py>=2.3",
+    "aiosqlite>=0.19",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+sevendays-bot = "sevendays_bot.__main__:run"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

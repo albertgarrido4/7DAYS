@@ -1,0 +1,173 @@
+"""Raw telnet line → typed event.
+
+Contract (do not break it — see .claude/skills/telnet-parsing):
+  * `parse_line` returns None for anything it doesn't recognise. That is the normal case:
+    most of the stream is noise.
+  * `parse_line` never raises. A malformed line must not take down the bot.
+  * `parse_line` is pure: no I/O, no state, no clock. That's what makes it testable.
+
+Regexes anchor as little as possible. 7DTD changes these formats between versions; a regex
+that pins every field breaks the moment one is added. Confidence tags for each format live in
+.claude/context/telnet-protocol.md.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .events import (
+    ChatMessage,
+    GamePref,
+    GameTime,
+    PlayerDied,
+    PlayerJoined,
+    PlayerLeft,
+    PlayerListEnd,
+    PlayerListEntry,
+    ServerStatus,
+)
+
+Event = (
+    ChatMessage
+    | GamePref
+    | GameTime
+    | PlayerDied
+    | PlayerJoined
+    | PlayerLeft
+    | PlayerListEnd
+    | PlayerListEntry
+    | ServerStatus
+)
+
+# `2024-05-01T21:34:56 12345.678 INF <rest>` → `<rest>`.
+# Command responses (gt / lp / gg) arrive WITHOUT this prefix, so it must be optional.
+LOG_PREFIX_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\s+[\d.]+\s+(?:INF|WRN|ERR)\s+", re.IGNORECASE
+)
+
+# `gt` → "Day 7, 21:35"
+GAME_TIME_RE = re.compile(r"^Day\s+(\d+),\s*(\d{1,2}):(\d{2})\s*$", re.IGNORECASE)
+
+# `lp` → "1. id=171, Nombre, pos=(...), ..., zombies=52, ..."
+# Anchor only up to `pos=`; everything after is read as loose key=value pairs so that a new
+# field in a future version is simply ignored instead of breaking the match.
+PLAYER_HEAD_RE = re.compile(r"^\s*\d+\.\s+id=(\d+),\s*(.+?),\s*pos=", re.IGNORECASE)
+KEY_VALUE_RE = re.compile(r"(\w+)=([^,]+)")
+
+PLAYER_TOTAL_RE = re.compile(r"^Total of (\d+) in the game\s*$", re.IGNORECASE)
+
+# `gg` → "GamePref.BloodMoonFrequency = 7"
+GAME_PREF_RE = re.compile(r"^GamePref\.(\w+)\s*=\s*(.*)$")
+
+GMSG_JOINED_RE = re.compile(r"^GMSG: Player '(.+)' joined the game\s*$")
+GMSG_LEFT_RE = re.compile(r"^GMSG: Player '(.+)' left the game\s*$")
+GMSG_KILLED_RE = re.compile(r"^GMSG: Player '(.+)' killed by '(.+)'\s*$")
+GMSG_DIED_RE = re.compile(r"^GMSG: Player '(.+)' died\s*$")
+
+CHAT_RE = re.compile(
+    r"^Chat \(from '(?P<pid>[^']*)', entity id '(?P<eid>-?\d+)', to '(?P<chan>[^']*)'\):"
+    r"\s*'(?P<name>.*)':\s?(?P<text>.*)$"
+)
+
+# UNVERIFIED. Corroboration only — never drives a state transition. See decision D2.
+STATUS_RE = re.compile(r"\bPly:\s*(\d+).*?\bZom:\s*(\d+)")
+
+
+def strip_prefix(line: str) -> str:
+    return LOG_PREFIX_RE.sub("", line).strip()
+
+
+def _to_int(raw: str | None) -> int | None:
+    if raw is None:
+        return None
+    try:
+        return int(raw.strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_player_entry(body: str) -> PlayerListEntry | None:
+    head = PLAYER_HEAD_RE.match(body)
+    if not head:
+        return None
+
+    entity_id = _to_int(head.group(1))
+    if entity_id is None:
+        return None
+    name = head.group(2).strip()
+
+    fields = {k.lower(): v.strip() for k, v in KEY_VALUE_RE.findall(body)}
+
+    # `zombies` is the whole point of parsing this line. Without it the entry is useless.
+    zombie_kills = _to_int(fields.get("zombies"))
+    if zombie_kills is None:
+        return None
+
+    platform_id = fields.get("pltfmid") or None
+
+    return PlayerListEntry(
+        entity_id=entity_id,
+        name=name,
+        platform_id=platform_id,
+        zombie_kills=zombie_kills,
+        player_kills=_to_int(fields.get("players")) or 0,
+        deaths=_to_int(fields.get("deaths")) or 0,
+        level=_to_int(fields.get("level")),
+        health=_to_int(fields.get("health")),
+        ping=_to_int(fields.get("ping")),
+    )
+
+
+def parse_line(line: str) -> Event | None:
+    """Translate one raw telnet line into an event, or None if it isn't one we care about."""
+    try:
+        body = strip_prefix(line)
+        if not body:
+            return None
+
+        if m := GAME_TIME_RE.match(body):
+            hour, minute = int(m.group(2)), int(m.group(3))
+            if not (0 <= hour < 24 and 0 <= minute < 60):
+                return None
+            return GameTime(day=int(m.group(1)), hour=hour, minute=minute)
+
+        if body[:1].isdigit() and "id=" in body:
+            if entry := _parse_player_entry(body):
+                return entry
+
+        if m := PLAYER_TOTAL_RE.match(body):
+            return PlayerListEnd(total=int(m.group(1)))
+
+        if m := GAME_PREF_RE.match(body):
+            return GamePref(name=m.group(1), value=m.group(2).strip())
+
+        if body.startswith("GMSG: "):
+            if m := GMSG_JOINED_RE.match(body):
+                return PlayerJoined(name=m.group(1))
+            if m := GMSG_LEFT_RE.match(body):
+                return PlayerLeft(name=m.group(1))
+            if m := GMSG_KILLED_RE.match(body):
+                return PlayerDied(name=m.group(1), killer=m.group(2))
+            if m := GMSG_DIED_RE.match(body):
+                return PlayerDied(name=m.group(1))
+            return None
+
+        if body.startswith("Chat "):
+            if m := CHAT_RE.match(body):
+                return ChatMessage(
+                    sender=m.group("name"),
+                    text=m.group("text"),
+                    channel=m.group("chan"),
+                    platform_id=m.group("pid") or None,
+                    entity_id=_to_int(m.group("eid")),
+                )
+            return None
+
+        if body.startswith("Time:"):
+            if m := STATUS_RE.search(body):
+                return ServerStatus(players=int(m.group(1)), zombies=int(m.group(2)))
+            return None
+
+        return None
+    except Exception:  # noqa: BLE001 - the parser is not allowed to take the bot down
+        return None

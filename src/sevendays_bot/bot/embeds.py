@@ -1,0 +1,144 @@
+"""The one and only place where Discord embeds are built.
+
+Keeping this pure (report → Embed, no I/O) means the report layout can be eyeballed from a
+test or the replay tool without a Discord connection.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import discord
+
+from ..domain.events import (
+    BloodMoonEnded,
+    BloodMoonForecast,
+    BloodMoonImminent,
+    BloodMoonStarted,
+    BloodMoonTonight,
+)
+from ..domain.stats import HordeReport
+
+ORANGE = 0xE67E22
+BLOOD_RED = 0xC0392B
+GREEN = 0x2ECC71
+GREY = 0x95A5A6
+
+MEDALS = ["🥇", "🥈", "🥉"]
+MAX_RANKED = 15
+
+
+def _format_duration(delta: timedelta) -> str:
+    total = int(delta.total_seconds())
+    hours, rest = divmod(total, 3600)
+    minutes = rest // 60
+    if hours:
+        return f"{hours}h {minutes}min"
+    return f"{minutes}min"
+
+
+def forecast(event: BloodMoonForecast) -> discord.Embed:
+    days = event.days_until
+    noun = "día" if days == 1 else "días"
+    embed = discord.Embed(
+        title=f"🌕 Blood Moon en {days} {noun}",
+        description=(
+            f"La horda del **día {event.horde_day}** se acerca. "
+            f"Id preparando defensas, munición y bloques."
+        ),
+        color=ORANGE,
+    )
+    if event.uncertain and event.window:
+        low, high = event.window
+        embed.add_field(
+            name="⚠️ Día no exacto",
+            value=(
+                f"El servidor tiene `BloodMoonRange` activado: la horda puede caer "
+                f"entre el **día {low}** y el **día {high}**."
+            ),
+            inline=False,
+        )
+    return embed
+
+
+def tonight(event: BloodMoonTonight) -> discord.Embed:
+    embed = discord.Embed(
+        title="🩸 Esta noche hay Blood Moon",
+        description=(
+            f"Día **{event.horde_day}**. La horda entra a las **22:00** "
+            f"y termina a las **04:00**."
+        ),
+        color=ORANGE,
+    )
+    if event.uncertain:
+        embed.set_footer(text="El día exacto no es predecible (BloodMoonRange > 0).")
+    return embed
+
+
+def imminent(event: BloodMoonImminent) -> discord.Embed:
+    return discord.Embed(
+        title="⏰ La horda entra en 1 hora de juego",
+        description=(
+            f"Unos **{event.real_minutes_left:.0f} minutos reales**. "
+            f"Última oportunidad para volver a la base."
+        ),
+        color=BLOOD_RED,
+    )
+
+
+def started(event: BloodMoonStarted) -> discord.Embed:
+    embed = discord.Embed(
+        title="🩸🧟 ¡LA HORDA HA EMPEZADO!",
+        description=f"Blood Moon del **día {event.horde_day}**. Que empiece la carnicería.",
+        color=BLOOD_RED,
+    )
+    embed.add_field(name="Jugadores conectados", value=str(event.players_online))
+    if event.partial:
+        embed.set_footer(
+            text=(
+                "El bot se ha conectado con la horda ya empezada: "
+                "el ranking final será incompleto."
+            )
+        )
+    return embed
+
+
+def report(event: BloodMoonEnded) -> discord.Embed:
+    rep: HordeReport = event.report
+
+    embed = discord.Embed(
+        title=f"📊 Informe de la Blood Moon — Día {rep.day}",
+        color=GREY if rep.partial else GREEN,
+    )
+
+    if rep.partial:
+        embed.description = (
+            "⚠️ **Informe parcial.** El bot no estaba conectado cuando empezó la horda, "
+            "así que no hay una referencia fiable de kills previas. "
+            "Los números de abajo solo cuentan desde que el bot se conectó."
+        )
+
+    ranked = [s for s in rep.scores if s.kills > 0][:MAX_RANKED]
+
+    if not ranked:
+        embed.add_field(
+            name="Ranking de kills",
+            value="Nadie mató un solo zombi. 🦗",
+            inline=False,
+        )
+    else:
+        lines = []
+        for i, score in enumerate(ranked):
+            prefix = MEDALS[i] if i < len(MEDALS) else f"`{i + 1}.`"
+            death_note = f" · 💀 {score.deaths}" if score.deaths else ""
+            lines.append(f"{prefix} **{score.name}** — {score.kills} kills{death_note}")
+        embed.add_field(name="Ranking de kills", value="\n".join(lines), inline=False)
+
+    embed.add_field(name="🧟 Zombis totales", value=str(rep.total_kills))
+    embed.add_field(name="💀 Muertes", value=str(rep.total_deaths))
+    embed.add_field(name="⏱️ Duración", value=_format_duration(rep.duration))
+
+    if mvp := rep.mvp:
+        embed.set_footer(text=f"MVP de la noche: {mvp.name} con {mvp.kills} kills 🏆")
+
+    return embed

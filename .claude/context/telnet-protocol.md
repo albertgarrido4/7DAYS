@@ -1,0 +1,140 @@
+# Protocolo Telnet de 7 Days to Die
+
+> **Nivel de confianza.** Cada formato lleva una etiqueta:
+> `VERIFIED` = confirmado contra una muestra real en `samples/`.
+> `LIKELY` = formato estándar y estable entre versiones, pero **aún sin muestra propia**.
+> `UNVERIFIED` = hay que confirmarlo contra el servidor antes de fiarse.
+>
+> Al validar algo contra el servidor real, **actualiza la etiqueta aquí** y añade el caso a
+> `tests/test_parser.py`.
+
+## Conexión
+
+En `serverconfig.xml` del servidor:
+
+```xml
+<property name="TelnetEnabled" value="true"/>
+<property name="TelnetPort"    value="8081"/>
+<property name="TelnetPassword" value="..."/>   <!-- vacío = solo permite 127.0.0.1 -->
+```
+
+Handshake (`LIKELY`):
+
+1. El servidor manda un banner de bienvenida.
+2. Si hay password, manda una línea que contiene `Please enter password:`.
+3. El cliente responde `<password>\r\n`.
+4. El servidor responde con algo que contiene `Logon successful.`
+5. A partir de ahí el socket es un stream de líneas de log + las respuestas a los comandos
+   que envíes, **mezcladas en el mismo canal** (no hay correlación petición/respuesta).
+
+Por eso el parser es puramente **line-based**: no espera respuestas, reacciona a lo que llega.
+
+Todos los comandos se envían terminados en `\r\n`.
+
+## Comandos que usamos
+
+| Comando | Alias | Para qué | Confianza |
+|---|---|---|---|
+| `gt` | `gettime` | Día y hora del juego | `LIKELY` |
+| `lp` | `listplayers` | Jugadores online **+ contador de kills de zombis** | `LIKELY` |
+| `gg` | `getgamepref` | Preferencias del server (BloodMoonFrequency, etc.) | `LIKELY` |
+| `say "<msg>"` | | Mandar mensaje al chat del juego | `LIKELY` |
+| `version` | | Versión del server (útil para diagnosticar el parser) | `LIKELY` |
+
+## Formatos de línea
+
+### Prefijo común
+
+Las líneas de log llevan un prefijo de timestamp que **ignoramos**:
+
+```
+2024-05-01T21:34:56 12345.678 INF <contenido>
+```
+
+El parser hace `strip` del prefijo con `LOG_PREFIX_RE` y trabaja sobre `<contenido>`.
+Las respuestas a comandos (`gt`, `lp`, `gg`) **no llevan prefijo**.
+
+### `gt` → hora del juego  (`LIKELY`)
+
+```
+Day 7, 21:35
+```
+
+### `lp` → lista de jugadores  (`LIKELY`)
+
+```
+1. id=171, Nombre Jugador, pos=(-45.3, 39.0, 96.7), rot=(0.0, 105.4, 0.0), remote=True, health=100, deaths=0, zombies=52, players=0, score=52, level=15, pltfmid=Steam_76561198000000000, crossid=EOS_0002..., ip=1.2.3.4, ping=25
+Total of 1 in the game
+```
+
+**`zombies=N` es el contador acumulado de zombis matados por ese jugador en la partida.**
+Es la única fuente fiable de kills: el log **no** emite una línea por cada zombi muerto.
+
+El parser NO hace un regex monolítico de la línea entera (rompería en cuanto una versión
+añada o quite un campo). Hace:
+1. Regex del prefijo `^\s*\d+\.\s+id=(\d+),\s*(.+?),\s*pos=` → entity id + nombre.
+   (El nombre puede llevar espacios, comas no.)
+2. Parseo genérico de todos los pares `clave=valor` del resto de la línea.
+
+Así, si aparece un campo nuevo, simplemente lo ignoramos.
+
+### `gg` → preferencias  (`LIKELY`)
+
+```
+GamePref.BloodMoonEnemyCount = 8
+GamePref.BloodMoonFrequency = 7
+GamePref.BloodMoonRange = 0
+GamePref.BloodMoonWarning = 8
+GamePref.DayNightLength = 60
+GamePref.DayLightLength = 18
+```
+
+Las que nos importan:
+- **`BloodMoonFrequency`** (def. 7): cada cuántos días hay horda.
+- **`BloodMoonRange`** (def. 0): margen aleatorio de días. Si es `0`, la horda cae exactamente
+  en los múltiplos de la frecuencia. Si es `> 0`, **el día exacto no es predecible** desde
+  fuera; solo podemos dar una ventana.
+- `BloodMoonWarning` (def. 8): hora a la que el juego avisa a los jugadores (cielo rojo).
+- `DayNightLength` (def. 60): minutos reales que dura un día de juego. Sirve para traducir
+  "faltan 3 horas de juego" a minutos reales.
+
+### Eventos de jugador  (`LIKELY`)
+
+```
+GMSG: Player 'Nombre' joined the game
+GMSG: Player 'Nombre' left the game
+GMSG: Player 'Nombre' died
+GMSG: Player 'Nombre' killed by 'Otro'
+```
+
+### Chat  (`LIKELY`)
+
+```
+Chat (from 'Steam_76561198000000000', entity id '171', to 'Global'): 'Nombre': hola
+```
+
+El bot **también genera** líneas de chat cuando manda `say`, con
+`from 'Server'` / entity id `-1`. Hay que filtrarlas o se produce un bucle de eco.
+
+### Línea de estado periódica  (`UNVERIFIED`)
+
+```
+Time: 60.00m FPS: 45.30 Heap: 1234.5MB Max: 1500.0MB Chunks: 500 CGO: 0 Ply: 2 Zom: 48 Ent: 55 (48) Items: 3 CO: 1 RSS: 4000.0MB
+```
+
+`Zom: N` = zombis vivos en el mundo. **Solo se usa como señal de corroboración** para
+detectar el pico de la horda; la detección primaria es por hora de juego. No construyas
+lógica crítica sobre esta línea sin verificarla.
+
+## Cómo verificar todo esto contra el servidor real
+
+```bash
+python -m sevendays_bot.tools.sniff --out samples/live.log --duration 300
+```
+
+Vuelca el stream crudo del telnet a fichero (y envía `version`, `gg`, `gt`, `lp` al arrancar).
+Luego se usa como fixture:
+
+```bash
+python -m sevendays_bot.tools.replay samples/live.log
+```
