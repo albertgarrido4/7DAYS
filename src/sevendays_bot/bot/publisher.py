@@ -49,6 +49,11 @@ class DiscordPublisher:
         self._bus.subscribe(ServerRestartWarning, self._on_restart)
 
     async def run(self) -> None:
+        # Under DRY_RUN we never post, so we don't connect at all — otherwise you'd need a
+        # valid Discord token just to point the bot at the game server and watch it parse.
+        if self._cfg.dry_run:
+            log.info("Discord desactivado (DRY_RUN). Los avisos se muestran solo en el log.")
+            return
         await self.client.start(self._cfg.discord_token)
 
     async def close(self) -> None:

@@ -8,6 +8,24 @@
 > Al validar algo contra el servidor real, **actualiza la etiqueta aquí** y añade el caso a
 > `tests/test_parser.py`.
 
+## Servidor de referencia
+
+**7 Days to Die V 3.0.0 (b259)**, dedicado, con `TFP_Harmony` + `TFP_CommandExtensions`.
+Capturado el 2026-07-13. Las líneas literales están congeladas en `tests/test_parser.py`
+(bloque "Líneas REALES del servidor").
+
+Detalles de esta versión que sorprenden:
+
+- **`lp` numera desde `0.`**, no desde `1.`.
+- **La vida no tiene tope 100** (`health=300` en un jugador de nivel 279). Nunca asumas un
+  máximo: la detección de daño compara si la vida **baja**, no contra un valor fijo.
+
+### Qué falta por verificar
+
+Lo de arriba se confirmó con un solo jugador conectado y sin actividad. **Siguen sin muestra
+real**: `GMSG:` (join / left / died), las líneas de `Chat`, y las respuestas a `say` y
+`teleportplayer`. Para capturarlas hay que estar dentro del juego hablando y muriéndose.
+
 ## Conexión
 
 En `serverconfig.xml` del servidor:
@@ -35,12 +53,12 @@ Todos los comandos se envían terminados en `\r\n`.
 
 | Comando | Alias | Para qué | Confianza |
 |---|---|---|---|
-| `gt` | `gettime` | Día y hora del juego | `LIKELY` |
-| `lp` | `listplayers` | Jugadores online: kills de zombis, **posición** y **vida** | `LIKELY` |
-| `gg` | `getgamepref` | Preferencias del server (BloodMoonFrequency, etc.) | `LIKELY` |
-| `say "<msg>"` | | Mandar mensaje al chat del juego | `LIKELY` |
-| `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | `LIKELY` |
-| `version` | | Versión del server (útil para diagnosticar el parser) | `LIKELY` |
+| `gt` | `gettime` | Día y hora del juego | ✅ `VERIFIED` |
+| `lp` | `listplayers` | Jugadores online: kills de zombis, **posición** y **vida** | ✅ `VERIFIED` |
+| `gg` | `getgamepref` | Preferencias del server (BloodMoonFrequency, etc.) | ✅ `VERIFIED` |
+| `version` | | Versión del server (útil para diagnosticar el parser) | ✅ `VERIFIED` |
+| `say "<msg>"` | | Mandar mensaje al chat del juego | ⚠️ `UNVERIFIED` |
+| `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ⚠️ `UNVERIFIED` |
 
 ### `say` — inyección de comandos
 

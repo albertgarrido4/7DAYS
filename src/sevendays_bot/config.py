@@ -129,11 +129,15 @@ class Config:
         """
         load_dotenv()
 
-        if require_discord:
+        dry_run = _bool("DRY_RUN", False)
+
+        # Discord credentials are only mandatory when we're actually going to post. The offline
+        # tools (replay, sniff) don't need them, and neither does DRY_RUN — the whole point of
+        # that mode is to validate the parser against the live server before Discord is set up.
+        if require_discord and not dry_run:
             token = _required("DISCORD_TOKEN")
             channel_id = int(_required("DISCORD_CHANNEL_ID"))
         else:
-            # The offline tools (replay, sniff) must run with no Discord credentials at all.
             token = os.getenv("DISCORD_TOKEN", "")
             channel_id = _int("DISCORD_CHANNEL_ID", 0)
 
@@ -165,5 +169,5 @@ class Config:
             teleport_block_home_in_bloodmoon=_bool("TELEPORT_BLOCK_HOME_IN_BLOODMOON", False),
             teleport_block_back_in_bloodmoon=_bool("TELEPORT_BLOCK_BACK_IN_BLOODMOON", False),
             log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper(),
-            dry_run=_bool("DRY_RUN", False),
+            dry_run=dry_run,
         )

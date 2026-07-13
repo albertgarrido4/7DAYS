@@ -85,7 +85,11 @@ def main() -> None:
     args = parser.parse_args()
 
     cfg = Config.from_env(require_discord=False)
-    asyncio.run(sniff(cfg, args.out, args.duration))
+    try:
+        asyncio.run(sniff(cfg, args.out, args.duration))
+    except KeyboardInterrupt:
+        # Ctrl+C is the normal way to stop a capture early. Don't dump a traceback for it.
+        print("\nCaptura interrumpida.")
 
 
 if __name__ == "__main__":

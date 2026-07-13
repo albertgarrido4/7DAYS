@@ -160,6 +160,55 @@ def test_server_status():
     assert parse_line(line) == ServerStatus(players=3, zombies=64)
 
 
+# ── Líneas REALES del servidor (7DTD V 3.0.0 b259, capturadas el 2026-07-13) ────────────────
+# Copiadas literalmente de samples/live.log. La IP y el Steam ID están anonimizados; el resto,
+# byte a byte. Si una actualización de 7DTD cambia un formato, estos tests son lo que salta.
+
+REAL_LP = (
+    "0. id=171, DonGarrafa, pos=(2337.4, 3.1, -2633.3), rot=(0.0, 320.6, 0.0), remote=True, "
+    "health=300, deaths=64, zombies=2899, players=0, score=2591, level=279, "
+    "pltfmid=Steam_76561190000000000, crossid=EOS_0002cfa474404f5ca935862330452c42, "
+    "ip=10.0.0.1, ping=15"
+)
+REAL_STATUS = (
+    "2026-07-13T16:33:59 30121.816 INF Time: 501.30m FPS: 19.93 Heap: 2829.9MB Max: 2893.9MB "
+    "Chunks: 234 CGO: 43 Ply: 1 Zom: 1 Ent: 58 (60) Items: 53 CO: 1 RSS: 3989.8MB"
+)
+
+
+def test_real_server_player_list_line():
+    event = parse_line(REAL_LP)
+    assert isinstance(event, PlayerListEntry)
+    assert event.name == "DonGarrafa"
+    assert event.zombie_kills == 2899
+    assert event.deaths == 64
+    assert event.position == Position(2337.4, 3.1, -2633.3)
+    # Ojo: la vida NO tiene tope 100 en este server. La detección de daño compara si BAJA,
+    # nunca contra un máximo asumido.
+    assert event.health == 300
+    assert event.key == "Steam_76561190000000000"
+
+
+def test_real_server_player_list_is_zero_indexed():
+    """V 3.0.0 numera la lista desde `0.`, no desde `1.`. El regex usa \\d+ y lo aguanta."""
+    assert REAL_LP.startswith("0. ")
+    assert parse_line(REAL_LP) is not None
+
+
+def test_real_server_game_time():
+    assert parse_line("Day 39, 11:49") == GameTime(day=39, hour=11, minute=49)
+
+
+def test_real_server_game_prefs():
+    assert parse_line("GamePref.BloodMoonFrequency = 7") == GamePref("BloodMoonFrequency", "7")
+    assert parse_line("GamePref.BloodMoonRange = 0") == GamePref("BloodMoonRange", "0")
+    assert parse_line("GamePref.DayNightLength = 60") == GamePref("DayNightLength", "60")
+
+
+def test_real_server_status_line():
+    assert parse_line(REAL_STATUS) == ServerStatus(players=1, zombies=1)
+
+
 @pytest.mark.parametrize(
     "line",
     [
