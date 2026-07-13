@@ -22,23 +22,18 @@ Detalles de esta versión que sorprenden:
 
 ### Estado de la verificación
 
-Validado **en vivo** contra el servidor (2026-07-13, sesión con `DRY_RUN=true`):
+**Todo el protocolo está validado en vivo** contra este servidor (2026-07-13):
 
-- ✅ `gt`, `lp` (con `pos` y `health`), `gg`, línea de estado `Time: ... Ply/Zom`
-- ✅ Líneas de `Chat`: los comandos `!sethome` / `!home` / `!back` / `!tp` se reconocen
-- ✅ `GMSG: Player 'X' died` → la posición de muerte se captura del caché de `lp`
-- ✅ Ciclo completo de horda: aviso → inicio → informe con el delta de kills correcto
+| | Cómo se comprobó |
+|---|---|
+| ✅ `gt`, `gg`, `lp` (con `pos` y `health`), `Time: ... Ply/Zom` | Captura con `sniff` + `replay` |
+| ✅ Líneas de `Chat` → comandos `!sethome` / `!home` / `!back` / `!tp` | Sesión con `DRY_RUN=true` |
+| ✅ `GMSG: Player 'X' died` → posición de muerte del caché de `lp` | Sesión con `DRY_RUN=true` |
+| ✅ Ciclo de horda completo con el delta de kills correcto | Saltando el reloj con `settime` |
+| ✅ **`say`** y **`teleportplayer`** ejecutados de verdad | Sesión con `DISCORD_ENABLED=false` |
 
-**Lo único que sigue a ciegas: `say` y `teleportplayer`.** `DRY_RUN` los bloquea por diseño, así
-que el bot ha *decidido* mandarlos correctamente pero **nunca se han enviado al servidor**. Si
-V 3.0.0 cambió la sintaxis, saltará al poner `DRY_RUN=false` y no antes.
-
-Para comprobarlo a mano por telnet:
-
-```
-say "prueba"
-teleportplayer 171 2334 3 -2620
-```
+Las líneas literales están congeladas en `tests/test_parser.py`. Si una actualización de 7DTD
+cambia un formato, saltará ahí.
 
 ## Conexión
 
@@ -71,8 +66,8 @@ Todos los comandos se envían terminados en `\r\n`.
 | `lp` | `listplayers` | Jugadores online: kills de zombis, **posición** y **vida** | ✅ `VERIFIED` |
 | `gg` | `getgamepref` | Preferencias del server (BloodMoonFrequency, etc.) | ✅ `VERIFIED` |
 | `version` | | Versión del server (útil para diagnosticar el parser) | ✅ `VERIFIED` |
-| `say "<msg>"` | | Mandar mensaje al chat del juego | ⚠️ `UNVERIFIED` |
-| `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ⚠️ `UNVERIFIED` |
+| `say "<msg>"` | | Mandar mensaje al chat del juego | ✅ `VERIFIED` |
+| `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ✅ `VERIFIED` |
 
 ### `say` — inyección de comandos
 
