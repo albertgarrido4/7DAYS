@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..models import Position
+
 
 @dataclass(frozen=True, slots=True)
 class GameTime:
@@ -41,8 +43,13 @@ class PlayerListEntry:
     zombie_kills: int
     player_kills: int
     deaths: int
+    position: Position | None = None
+    """Where the player is. This is the ONLY source of position data — the log never emits a
+    death location, so `!back` relies on the last position polled before the death."""
     level: int | None = None
     health: int | None = None
+    """Used by the teleport warmup: a drop in health means the player was hit. The log has no
+    damage event, so this delta is how we detect it."""
     ping: int | None = None
 
     @property

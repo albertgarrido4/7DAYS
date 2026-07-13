@@ -1,0 +1,107 @@
+"""Mirrors the same announcements into the in-game chat.
+
+The counterpart of `bot/embeds.py`: identical events, plain text instead of embeds. Keeping the
+two apart means the Discord formatting can get as fancy as it likes without ever risking a
+broken `say` line (and vice versa).
+
+In-game chat is one line at a time and narrow, so the horde report is trimmed to the podium
+plus a total. The full ranking lives in Discord.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from ..bus import EventBus
+from ..commands import Say
+from ..config import Config
+from ..domain.events import (
+    BloodMoonEnded,
+    BloodMoonForecast,
+    BloodMoonImminent,
+    BloodMoonStarted,
+    BloodMoonTonight,
+    ServerRestartWarning,
+)
+
+log = logging.getLogger(__name__)
+
+PODIUM = 3
+
+
+class GameChatAnnouncer:
+    def __init__(self, bus: EventBus, cfg: Config) -> None:
+        self._bus = bus
+        self._cfg = cfg
+
+    def register(self) -> None:
+        if not self._cfg.game_chat_enabled:
+            log.info("Anuncios en el chat del juego desactivados.")
+            return
+        self._bus.subscribe(BloodMoonForecast, self._on_forecast)
+        self._bus.subscribe(BloodMoonTonight, self._on_tonight)
+        self._bus.subscribe(BloodMoonImminent, self._on_imminent)
+        self._bus.subscribe(BloodMoonStarted, self._on_started)
+        self._bus.subscribe(BloodMoonEnded, self._on_ended)
+        self._bus.subscribe(ServerRestartWarning, self._on_restart)
+
+    async def _say(self, text: str) -> None:
+        await self._bus.publish(Say(text=text))
+
+    async def _on_forecast(self, event: BloodMoonForecast) -> None:
+        noun = "dia" if event.days_until == 1 else "dias"
+        if event.uncertain and event.window:
+            low, high = event.window
+            await self._say(
+                f"[BLOOD MOON] Se acerca la horda: puede caer entre el dia {low} y el {high}."
+            )
+            return
+        await self._say(
+            f"[BLOOD MOON] Faltan {event.days_until} {noun} "
+            f"para la horda del dia {event.horde_day}."
+        )
+
+    async def _on_tonight(self, event: BloodMoonTonight) -> None:
+        await self._say(
+            f"[BLOOD MOON] Hoy es dia {event.horde_day}: la horda entra a las 22:00. Preparaos."
+        )
+
+    async def _on_imminent(self, event: BloodMoonImminent) -> None:
+        await self._say(
+            f"[BLOOD MOON] La horda entra en 1 hora de juego "
+            f"(~{event.real_minutes_left:.0f} min reales). "
+            f"Ultima oportunidad para volver a la base."
+        )
+
+    async def _on_started(self, event: BloodMoonStarted) -> None:
+        await self._say(f"[BLOOD MOON] La horda del dia {event.horde_day} ha EMPEZADO. Suerte.")
+
+    async def _on_ended(self, event: BloodMoonEnded) -> None:
+        report = event.report
+        await self._say(
+            f"[BLOOD MOON] Horda del dia {report.day} terminada. "
+            f"{report.total_kills} zombis matados."
+        )
+
+        if report.partial:
+            await self._say(
+                "[BLOOD MOON] (El bot se conecto con la horda empezada: recuento parcial)"
+            )
+
+        ranked = [s for s in report.scores if s.kills > 0][:PODIUM]
+        if not ranked:
+            await self._say("[BLOOD MOON] Nadie mato un solo zombi.")
+            return
+
+        podium = " | ".join(
+            f"{i + 1}. {score.name}: {score.kills}" for i, score in enumerate(ranked)
+        )
+        await self._say(f"[BLOOD MOON] Ranking: {podium}")
+
+    async def _on_restart(self, event: ServerRestartWarning) -> None:
+        if event.minutes_left <= 1:
+            await self._say("[SERVER] Reinicio inminente. Poneos a salvo y desconectad.")
+            return
+        await self._say(
+            f"[SERVER] Reinicio programado en {event.minutes_left} minutos. Buscad un sitio seguro."
+        )

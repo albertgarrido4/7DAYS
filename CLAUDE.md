@@ -1,56 +1,80 @@
 # 7DTD Discord Bot
 
-Bot de Discord para un servidor privado de **7 Days to Die**. Se conecta al **telnet** del
-servidor, parsea el stream de logs y publica en Discord:
+Bot para un servidor privado de **7 Days to Die**. Se conecta al **telnet** del servidor,
+parsea el stream de logs y actúa sobre dos salidas: **Discord** y el **chat del propio juego**.
 
-1. **Avisos de Blood Moon** (faltan N días → esta noche → ha empezado).
-2. **Informe post-horda**: ranking de kills de zombis por jugador, muertes, duración.
+| | Discord | Chat del juego |
+|---|---|---|
+| Avisos de Blood Moon (faltan N días → esta noche → 1 hora → ¡empezó!) | ✅ embed | ✅ texto |
+| Informe post-horda con ranking de kills | ✅ embed completo | ✅ podio (top 3) |
+| Aviso de reinicio diario (09:00, hora real) | ✅ embed | ✅ texto |
+| `!sethome` / `!home` / `!back` | — | ✅ |
+
+El bot **avisa** del reinicio pero **no lo ejecuta** (decisión D9).
 
 ## Stack
 
 - Python 3.11+ · `discord.py` · `asyncio` (telnet en crudo, **no** `telnetlib`: eliminado en 3.13)
-- SQLite vía `aiosqlite` para persistir hordas y stats
+- SQLite vía `aiosqlite`: hordas, casas (`!sethome`) y posiciones de muerte (`!back`)
 - Config 100% por variables de entorno (`.env`), sin credenciales en el repo
 
-## Arquitectura (resumen)
+## Las tres cosas que el telnet NO te da
+
+Casi todo el diseño sale de aquí. **Si no lo tienes presente, romperás algo en silencio.**
+
+| No existe | Cómo lo conseguimos igual |
+|---|---|
+| Evento de "zombi matado" | Delta del contador `zombies=N` de `lp` entre las 22:00 y las 04:00 |
+| Coordenadas al morir (`GMSG: Player 'X' died` solo trae el nombre) | Última posición vista en `lp` antes de la muerte |
+| Evento de daño | Caída de `health=N` en `lp` entre el inicio y el fin del warmup |
+
+Por eso `PLAYER_POLL_INTERVAL` está en **3 segundos**: las tres cosas dependen de la frescura
+de `lp`. Subirlo las degrada a la vez.
+
+## Arquitectura
 
 ```
-telnet.client  →  telnet.parser  →  EventBus  →  domain.bloodmoon  →  bot.cogs
- (socket)         (líneas→eventos)   (pub/sub)    (máquina estados)    (embeds Discord)
-                                          ↑
-                                    telnet.poller
-                                 (gt / lp cada N seg)
+telnet.client ──▶ telnet.parser ──▶ EventBus ──▶ domain.bloodmoon ──┐
+  (socket)        (líneas→eventos)   (pub/sub)   domain.teleport    ├─▶ bot.publisher (Discord)
+      ▲                                          domain.restart     └─▶ game.chat     (say)
+      │                                                │
+telnet.executor ◀───────── commands.Say / TeleportPlayer / RequestPlayerList
 ```
 
-Detalle completo en [.claude/context/architecture.md](.claude/context/architecture.md).
+Las flechas de dependencia van **solo hacia abajo**: `domain/` no importa `discord` ni
+`telnet/`; `telnet/` no importa `domain/`. Los comandos salientes viajan por el bus como
+eventos (decisión D10) — **nunca** llames al cliente de telnet desde el dominio.
+
+Detalle en [.claude/context/architecture.md](.claude/context/architecture.md).
 
 ## Reglas del proyecto
 
-- **Nunca inventes formatos de línea del telnet.** El formato varía entre versiones de 7DTD.
-  Todo regex nuevo se valida contra una muestra real en `samples/` y se cubre con un test en
-  `tests/test_parser.py`. Si no hay muestra, márcalo como `UNVERIFIED` y dilo.
-- **El parser nunca revienta.** Una línea desconocida se ignora (y se cuenta en métricas),
-  no lanza excepción. Un `INF`/`WRN` raro no puede tirar el bot.
-- **Las kills de zombis NO vienen como evento en el log.** Se obtienen del contador
-  `zombies=N` del comando `lp` y se calcula el *delta* entre inicio y fin de horda.
-  Ver [.claude/context/telnet-protocol.md](.claude/context/telnet-protocol.md).
-- Los tests no tocan la red: se testea contra fixtures de texto (`samples/`), nunca contra
-  un servidor real.
-- Idioma de los mensajes de Discord: **castellano**. Código, nombres y commits: inglés.
+- **Nunca inventes formatos de línea del telnet.** Cambian entre versiones. Todo regex nuevo se
+  valida contra una muestra real en `samples/` y se cubre con un test. Sin muestra → márcalo
+  `UNVERIFIED` y dilo.
+- **El parser nunca revienta.** Línea desconocida → `None`, no excepción.
+- **Todo lo que salga hacia `say` pasa por `sanitise_say()`.** Un `"` en un nick es inyección
+  de comandos en la consola del servidor.
+- **Ante la duda, no teletransportes** (decisión D8): si no se puede verificar el warmup, se
+  cancela. Un fallo del parser no puede convertirse en un exploit.
+- Los tests no tocan la red ni el juego: fixtures de texto y un `FakeServer`.
+- Mensajes de Discord y del juego: **castellano**. Código, nombres y commits: inglés.
 
 ## Comandos
 
 | Acción | Comando |
 |---|---|
 | Instalar | `pip install -e ".[dev]"` |
-| Arrancar el bot | `python -m sevendays_bot` |
-| Tests | `pytest` |
-| Replay de un log sin Discord | `python -m sevendays_bot.tools.replay samples/<fichero>.log` |
-| Sniffer del telnet real (a fichero) | `python -m sevendays_bot.tools.sniff --out samples/live.log` |
+| Arrancar | `python -m sevendays_bot` |
+| Tests (82, sin red) | `pytest` |
+| Lint | `ruff check .` |
+| Replay de un log sin Discord | `python -m sevendays_bot.tools.replay samples/example.log --stats` |
+| Capturar telnet real | `python -m sevendays_bot.tools.sniff --out samples/live.log` |
 
 ## Contexto adicional
 
-- [.claude/context/telnet-protocol.md](.claude/context/telnet-protocol.md) — protocolo, comandos y formato de líneas (con nivel de confianza por cada uno)
+- [.claude/context/telnet-protocol.md](.claude/context/telnet-protocol.md) — protocolo y formatos (con nivel de confianza por cada uno)
 - [.claude/context/architecture.md](.claude/context/architecture.md) — módulos, eventos, flujo
-- [.claude/context/discord-setup.md](.claude/context/discord-setup.md) — crear la app, intents, permisos
-- [.claude/memory/decisions.md](.claude/memory/decisions.md) — decisiones de diseño y su porqué
+- [.claude/context/discord-setup.md](.claude/context/discord-setup.md) — app, intents, permisos
+- [.claude/memory/decisions.md](.claude/memory/decisions.md) — 10 decisiones de diseño y su porqué
+- Skills: `telnet-parsing`, `bloodmoon-logic`, `teleport-system`

@@ -126,13 +126,56 @@ class HordeStats:
 
 
 class PlayerRegistry:
-    """Last known `lp` entry per player. Used to seed a horde's baseline at 22:00."""
+    """Last known `lp` entry per player.
+
+    Three jobs, all of them because the log stream alone is not enough:
+      * seed a horde's baseline at 22:00 (scoring)
+      * hold each player's last known position (`!back` — the death event has no coordinates)
+      * resolve a bare player *name* back to a player (the death event only gives us a name)
+    """
 
     def __init__(self) -> None:
         self._players: dict[str, PlayerListEntry] = {}
+        self._by_name: dict[str, str] = {}
 
     def update(self, entry: PlayerListEntry) -> None:
         self._players[entry.key] = entry
+        self._by_name[entry.name.casefold()] = entry.key
+
+    def get(self, key: str) -> PlayerListEntry | None:
+        return self._players.get(key)
+
+    def key_for_name(self, name: str) -> str | None:
+        return self._by_name.get(name.casefold())
+
+    def by_name(self, name: str) -> PlayerListEntry | None:
+        key = self.key_for_name(name)
+        return self._players.get(key) if key else None
+
+    def resolve(
+        self,
+        *,
+        platform_id: str | None = None,
+        entity_id: int | None = None,
+        name: str | None = None,
+    ) -> PlayerListEntry | None:
+        """Find a player from whatever a chat line gave us.
+
+        Chat lines carry a platform id and an entity id; either can be missing or stale, so we
+        fall back through all three. Returning None means "not in `lp`" — the caller must then
+        ignore the command (the player is offline or not loaded).
+        """
+        if platform_id and (entry := self._players.get(platform_id)):
+            return entry
+        if entity_id is not None and (entry := self._players.get(f"eid:{entity_id}")):
+            return entry
+        if entity_id is not None:
+            for entry in self._players.values():
+                if entry.entity_id == entity_id:
+                    return entry
+        if name:
+            return self.by_name(name)
+        return None
 
     def snapshot(self) -> dict[str, PlayerListEntry]:
         return dict(self._players)

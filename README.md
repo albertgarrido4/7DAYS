@@ -1,28 +1,54 @@
-# 7DTD Blood Moon Bot
+# 7DTD Bot
 
-Bot de Discord para un servidor privado de **7 Days to Die**. Se engancha al telnet del
-servidor, lee el stream de logs y publica en un canal:
+Bot para un servidor privado de **7 Days to Die**. Se engancha al telnet del servidor, lee el
+stream de logs y actúa sobre dos salidas: **Discord** y el **chat del propio juego**.
 
-- 🌕 **Avisos de Blood Moon** — faltan 2 días → falta 1 día → esta noche → queda 1 hora → ¡ha empezado!
-- 📊 **Informe post-horda** — ranking de kills de zombis, muertes y duración, al terminar la horda.
+| | Discord | Chat del juego |
+|---|---|---|
+| 🌕 Avisos de Blood Moon (2 días → 1 día → esta noche → 1 hora → ¡empezó!) | embed | texto |
+| 📊 Informe post-horda con ranking de kills | ranking completo | podio (top 3) |
+| 🔄 Aviso del reinicio diario de las 09:00 | embed | texto |
+| 🏠 `!sethome` · `!home` · `!back` | — | ✅ |
 
-## Cómo funciona (y por qué importa)
+> El bot **avisa** del reinicio, pero **no lo ejecuta**. De reiniciar se encarga tu cron/panel.
+> Un bot que puede tirar el servidor acabará tirándolo por accidente.
 
-El telnet de 7DTD **no emite un evento cuando alguien mata un zombi**. Lo único que hay es el
-contador acumulado `zombies=N` que devuelve el comando `lp`. Así que el ranking de la horda es
-un **delta**: se hace una foto de los contadores a las 22:00, otra a las 04:00, y se restan.
+## Las tres cosas que el telnet NO te da
 
-Todo lo demás del diseño sale de ahí. Está explicado en
-[.claude/context/architecture.md](.claude/context/architecture.md) y
-[.claude/memory/decisions.md](.claude/memory/decisions.md).
+Casi todo el diseño sale de aquí:
+
+| No existe en el telnet | Cómo lo conseguimos igual |
+|---|---|
+| Un evento de "zombi matado" | El **delta** del contador `zombies=N` de `lp` entre las 22:00 y las 04:00 |
+| Las coordenadas al morir (`GMSG: Player 'X' died` solo trae el nombre) | La última posición vista en `lp` antes de morir → de ahí sale `!back` |
+| Un evento de daño | La **caída** de `health=N` en `lp` durante el warmup del teleport |
+
+Por eso `lp` se sondea cada **3 segundos**: las tres cosas dependen de su frescura. Está todo
+razonado en [.claude/memory/decisions.md](.claude/memory/decisions.md).
 
 ```
-telnet.client  →  telnet.parser  →  EventBus  →  domain.bloodmoon  →  bot.publisher
-  (socket)        (líneas→eventos)   (pub/sub)   (máquina estados)     (embeds Discord)
-                                          ↑
-                                    telnet.poller
-                                  (gt / lp periódicos)
+telnet.client ──▶ telnet.parser ──▶ EventBus ──▶ domain.bloodmoon ──┐
+  (socket)        (líneas→eventos)   (pub/sub)   domain.teleport    ├─▶ bot.publisher (Discord)
+      ▲                                          domain.restart     └─▶ game.chat     (say)
+      │                                                │
+telnet.executor ◀───────── commands.Say / TeleportPlayer / RequestPlayerList
 ```
+
+## Teleports
+
+| Comando | Qué hace |
+|---|---|
+| `!sethome` | Guarda tu posición actual como tu casa (persiste en SQLite) |
+| `!home` | Te lleva a tu casa |
+| `!back` | Te lleva a donde moriste |
+| `!tp` | Ayuda |
+
+Los TP **no son instantáneos**: hay una cuenta atrás de 5 segundos y **se cancelan si te mueves
+o si te golpean**. Es lo que impide usar `!home` para escapar de una horda o de una caída.
+
+Configurable en `.env`: `TELEPORT_WARMUP`, `TELEPORT_TOLERANCE`, `TELEPORT_COOLDOWN` y
+`TELEPORT_BLOCK_HOME_IN_BLOODMOON` / `TELEPORT_BLOCK_BACK_IN_BLOODMOON` (por defecto los
+teleports **sí** están permitidos durante la horda).
 
 ## Puesta en marcha
 
@@ -86,13 +112,14 @@ publica nada en Discord.
 ## Desarrollo
 
 ```bash
-pytest                                                  # 55 tests, sin red
+pytest                                                  # 82 tests, sin red
 ruff check .
 python -m sevendays_bot.tools.replay samples/example.log --stats
 ```
 
-Los tests **nunca** tocan el servidor: el parser se prueba con strings y la máquina de estados
-con secuencias de `(día, hora)`.
+Los tests **nunca** tocan el servidor ni el juego: el parser se prueba con strings, la máquina
+de estados con secuencias de `(día, hora)` y los teleports contra un `FakeServer` que responde
+a los `lp` con posiciones y vida guionizadas.
 
 ## Estado
 
@@ -100,8 +127,11 @@ con secuencias de `(día, hora)`.
 |---|---|
 | ✅ | Avisos de blood moon (con ventana si `BloodMoonRange > 0`) |
 | ✅ | Informe post-horda con ranking, MVP, muertes y duración |
+| ✅ | Los mismos avisos replicados en el chat del juego |
+| ✅ | Aviso del reinicio diario (hora real, con zona horaria) |
+| ✅ | Teleports con warmup y cancelación por movimiento/daño |
 | ✅ | Reconexión automática del telnet con backoff |
-| ✅ | Histórico en SQLite (base para un leaderboard de temporada) |
+| ✅ | Histórico en SQLite (hordas, casas, muertes) |
 | ⏳ | Puente de chat juego ↔ Discord |
 | ⏳ | Slash commands (`/players`, `/time`, `/nextbloodmoon`) |
 | ⏳ | Leaderboard acumulado (la query ya está en `storage/db.py`) |

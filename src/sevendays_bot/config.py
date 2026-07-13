@@ -50,6 +50,41 @@ def _bool(name: str, default: bool) -> bool:
     return raw in {"1", "true", "yes", "si", "sí"}
 
 
+def _float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} debe ser un número, no {raw!r}") from exc
+
+
+def _int_list(name: str, default: str) -> tuple[int, ...]:
+    raw = os.getenv(name, default)
+    try:
+        values = {int(part) for part in raw.split(",") if part.strip()}
+    except ValueError as exc:
+        raise ConfigError(
+            f"{name} debe ser una lista de enteros separados por comas. Recibido: {raw!r}"
+        ) from exc
+    return tuple(sorted(values, reverse=True))
+
+
+def _time_of_day(name: str, default: str) -> tuple[int, int]:
+    raw = os.getenv(name, default).strip() or default
+    try:
+        hour_str, minute_str = raw.split(":")
+        hour, minute = int(hour_str), int(minute_str)
+    except ValueError as exc:
+        raise ConfigError(
+            f"{name} debe tener formato HH:MM, ej. '09:00'. Recibido: {raw!r}"
+        ) from exc
+    if not (0 <= hour < 24 and 0 <= minute < 60):
+        raise ConfigError(f"{name} no es una hora válida: {raw!r}")
+    return hour, minute
+
+
 @dataclass(frozen=True)
 class Config:
     discord_token: str
@@ -68,6 +103,20 @@ class Config:
     tonight_hour: int
     imminent_hour: int
 
+    game_chat_enabled: bool
+
+    timezone: str
+    restart_enabled: bool
+    restart_time: tuple[int, int]
+    restart_warnings: tuple[int, ...]
+
+    teleport_enabled: bool
+    teleport_warmup: int
+    teleport_tolerance: float
+    teleport_cooldown: int
+    teleport_block_home_in_bloodmoon: bool
+    teleport_block_back_in_bloodmoon: bool
+
     log_level: str
     dry_run: bool
 
@@ -79,15 +128,6 @@ class Config:
         telnet/behaviour settings but must run without a Discord token.
         """
         load_dotenv()
-
-        raw_warn = os.getenv("WARN_DAYS", "2,1")
-        try:
-            days = {int(part) for part in raw_warn.split(",") if part.strip()}
-        except ValueError as exc:
-            raise ConfigError(
-                f"WARN_DAYS debe ser una lista de enteros, ej. '2,1'. Recibido: {raw_warn!r}"
-            ) from exc
-        warn_days = tuple(sorted(days, reverse=True))
 
         if require_discord:
             token = _required("DISCORD_TOKEN")
@@ -107,10 +147,23 @@ class Config:
             telnet_password=os.getenv("TELNET_PASSWORD", "").strip(),
             db_path=Path(os.getenv("DB_PATH", "data/bot.db")),
             poll_interval=_int("POLL_INTERVAL", 30),
-            player_poll_interval=_int("PLAYER_POLL_INTERVAL", 60),
-            warn_days=warn_days,
+            # Fast on purpose: `!back` is only as precise as the last `lp` before the player
+            # died, and the teleport warmup needs a recent position to compare against.
+            player_poll_interval=_int("PLAYER_POLL_INTERVAL", 3),
+            warn_days=_int_list("WARN_DAYS", "2,1"),
             tonight_hour=_int("TONIGHT_HOUR", 6),
             imminent_hour=_int("IMMINENT_HOUR", 21),
+            game_chat_enabled=_bool("GAME_CHAT_ENABLED", True),
+            timezone=os.getenv("TIMEZONE", "Europe/Madrid").strip(),
+            restart_enabled=_bool("RESTART_ENABLED", True),
+            restart_time=_time_of_day("RESTART_TIME", "09:00"),
+            restart_warnings=_int_list("RESTART_WARNINGS", "30,15,5,1"),
+            teleport_enabled=_bool("TELEPORT_ENABLED", True),
+            teleport_warmup=_int("TELEPORT_WARMUP", 5),
+            teleport_tolerance=_float("TELEPORT_TOLERANCE", 0.5),
+            teleport_cooldown=_int("TELEPORT_COOLDOWN", 0),
+            teleport_block_home_in_bloodmoon=_bool("TELEPORT_BLOCK_HOME_IN_BLOODMOON", False),
+            teleport_block_back_in_bloodmoon=_bool("TELEPORT_BLOCK_BACK_IN_BLOODMOON", False),
             log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper(),
             dry_run=_bool("DRY_RUN", False),
         )

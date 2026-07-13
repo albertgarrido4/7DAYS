@@ -36,10 +36,26 @@ Todos los comandos se envían terminados en `\r\n`.
 | Comando | Alias | Para qué | Confianza |
 |---|---|---|---|
 | `gt` | `gettime` | Día y hora del juego | `LIKELY` |
-| `lp` | `listplayers` | Jugadores online **+ contador de kills de zombis** | `LIKELY` |
+| `lp` | `listplayers` | Jugadores online: kills de zombis, **posición** y **vida** | `LIKELY` |
 | `gg` | `getgamepref` | Preferencias del server (BloodMoonFrequency, etc.) | `LIKELY` |
 | `say "<msg>"` | | Mandar mensaje al chat del juego | `LIKELY` |
+| `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | `LIKELY` |
 | `version` | | Versión del server (útil para diagnosticar el parser) | `LIKELY` |
+
+### `say` — inyección de comandos
+
+`say` recibe el mensaje **entre comillas dobles**. Un `"` dentro del texto cierra el argumento
+y **el resto de la línea la ejecuta la consola del servidor como comandos**. Los nombres de los
+jugadores acaban dentro de estos strings, y los nombres los eligen ellos.
+
+Todo lo que salga hacia `say` pasa **obligatoriamente** por `sanitise_say()`
+(`telnet/executor.py`). No construyas un `say` a mano en ningún otro sitio.
+
+### `teleportplayer`
+
+`teleportplayer <entityid|pltfmid|nombre> <x> <y> <z>` con coordenadas enteras.
+Es el único comando destructivo que manda el bot: mueve gente. Solo se emite desde
+`TelnetExecutor`, y solo en respuesta a un `commands.TeleportPlayer` del dominio.
 
 ## Formatos de línea
 
@@ -67,16 +83,28 @@ Day 7, 21:35
 Total of 1 in the game
 ```
 
-**`zombies=N` es el contador acumulado de zombis matados por ese jugador en la partida.**
-Es la única fuente fiable de kills: el log **no** emite una línea por cada zombi muerto.
+Esta línea es **la fuente de casi todo lo que hace el bot**, porque el log no empuja nada de
+esto por su cuenta:
+
+| Campo | Para qué | Por qué no hay alternativa |
+|---|---|---|
+| `zombies=N` | Ranking de kills de la horda (delta inicio→fin) | El log **no** emite una línea por zombi muerto |
+| `pos=(x,y,z)` | `!sethome` y `!back` | El evento de muerte **no trae coordenadas** |
+| `health=N` | Cancelar un teleport si te han golpeado | **No existe** evento de daño en el telnet |
+| `deaths=N` | Muertes en el informe de la horda | — |
 
 El parser NO hace un regex monolítico de la línea entera (rompería en cuanto una versión
 añada o quite un campo). Hace:
 1. Regex del prefijo `^\s*\d+\.\s+id=(\d+),\s*(.+?),\s*pos=` → entity id + nombre.
    (El nombre puede llevar espacios, comas no.)
-2. Parseo genérico de todos los pares `clave=valor` del resto de la línea.
+2. Regex **propio** para `pos=(x, y, z)`: lleva comas dentro, así que el parseo genérico de
+   `clave=valor` lo cortaría en la primera coma.
+3. Parseo genérico de todos los pares `clave=valor` del resto de la línea.
 
 Así, si aparece un campo nuevo, simplemente lo ignoramos.
+
+Si `pos=` es ilegible, la entrada **sigue siendo válida** (con `position=None`): degrada los
+teleports pero no debe tirar el ranking de la horda.
 
 ### `gg` → preferencias  (`LIKELY`)
 

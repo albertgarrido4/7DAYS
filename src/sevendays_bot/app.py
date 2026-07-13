@@ -1,4 +1,4 @@
-"""Wires the four layers together and runs them concurrently."""
+"""Wires the layers together and runs them concurrently."""
 
 from __future__ import annotations
 
@@ -9,8 +9,12 @@ from .bot.publisher import DiscordPublisher
 from .bus import EventBus
 from .config import Config
 from .domain.bloodmoon import BloodMoonTracker
+from .domain.restart import RestartAnnouncer
+from .domain.teleport import TeleportManager
+from .game.chat import GameChatAnnouncer
 from .storage.db import Database
 from .telnet.client import TelnetClient
+from .telnet.executor import TelnetExecutor
 from .telnet.poller import Poller
 
 log = logging.getLogger(__name__)
@@ -36,25 +40,43 @@ async def main() -> None:
     bus = EventBus()
     db = await Database.connect(cfg.db_path)
 
+    # ── domain ──────────────────────────────────────────────────────────────
     tracker = BloodMoonTracker(bus, cfg)
     tracker.register()
 
-    telnet = TelnetClient(cfg, bus)
-    poller = Poller(telnet, cfg, is_horde_active=lambda: tracker.is_active)
+    teleports = TeleportManager(
+        bus, cfg, db,
+        registry=tracker.registry,
+        is_bloodmoon_active=lambda: tracker.is_active,
+    )
+    teleports.register()
+
+    restarts = RestartAnnouncer(bus, cfg)
+
+    # ── outputs ─────────────────────────────────────────────────────────────
+    game_chat = GameChatAnnouncer(bus, cfg)
+    game_chat.register()
 
     publisher = DiscordPublisher(cfg, bus, db)
     publisher.register()
 
+    # ── transport ───────────────────────────────────────────────────────────
+    telnet = TelnetClient(cfg, bus)
+    executor = TelnetExecutor(telnet, bus)
+    executor.register()
+    poller = Poller(telnet, cfg)
+
     tasks = [
         asyncio.create_task(telnet.run(), name="telnet"),
         asyncio.create_task(poller.run(), name="poller"),
+        asyncio.create_task(restarts.run(), name="restarts"),
         asyncio.create_task(publisher.run(), name="discord"),
     ]
 
     try:
         # If any one of them dies (bad telnet password, invalid Discord token), bring the whole
         # bot down loudly instead of limping along half-working.
-        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
         for task in done:
             if exc := task.exception():
                 log.error("La tarea %s ha fallado: %s", task.get_name(), exc)

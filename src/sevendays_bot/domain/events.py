@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from .stats import HordeReport
 
@@ -42,3 +43,11 @@ class BloodMoonStarted:
 @dataclass(frozen=True, slots=True)
 class BloodMoonEnded:
     report: HordeReport
+
+
+@dataclass(frozen=True, slots=True)
+class ServerRestartWarning:
+    """The daily restart is coming. Real-world clock, not game time."""
+
+    minutes_left: int
+    restart_at: datetime

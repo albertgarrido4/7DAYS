@@ -6,12 +6,12 @@ import pytest
 
 from sevendays_bot.bus import EventBus
 from sevendays_bot.config import Config
+from sevendays_bot.models import Position
 from sevendays_bot.telnet.events import PlayerListEntry
 
 
-@pytest.fixture
-def cfg() -> Config:
-    return Config(
+def make_config(**overrides) -> Config:
+    defaults = dict(
         discord_token="test",
         discord_channel_id=1,
         ping_role_id=None,
@@ -20,13 +20,30 @@ def cfg() -> Config:
         telnet_password="x",
         db_path=Path("data/test.db"),
         poll_interval=30,
-        player_poll_interval=60,
+        player_poll_interval=3,
         warn_days=(2, 1),
         tonight_hour=6,
         imminent_hour=21,
+        game_chat_enabled=True,
+        timezone="Europe/Madrid",
+        restart_enabled=True,
+        restart_time=(9, 0),
+        restart_warnings=(30, 15, 5, 1),
+        teleport_enabled=True,
+        teleport_warmup=5,
+        teleport_tolerance=0.5,
+        teleport_cooldown=0,
+        teleport_block_home_in_bloodmoon=False,
+        teleport_block_back_in_bloodmoon=False,
         log_level="DEBUG",
         dry_run=True,
     )
+    return Config(**{**defaults, **overrides})
+
+
+@pytest.fixture
+def cfg() -> Config:
+    return make_config()
 
 
 @pytest.fixture
@@ -62,6 +79,8 @@ def player(
     kills: int = 100,
     deaths: int = 0,
     pltfmid: str | None = None,
+    pos: Position | None = None,
+    health: int | None = 100,
 ) -> PlayerListEntry:
     return PlayerListEntry(
         entity_id=eid,
@@ -70,4 +89,6 @@ def player(
         zombie_kills=kills,
         player_kills=0,
         deaths=deaths,
+        position=pos if pos is not None else Position(0.0, 0.0, 0.0),
+        health=health,
     )

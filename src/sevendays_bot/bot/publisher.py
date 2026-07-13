@@ -18,6 +18,7 @@ from ..domain.events import (
     BloodMoonImminent,
     BloodMoonStarted,
     BloodMoonTonight,
+    ServerRestartWarning,
 )
 from ..storage.db import Database
 from . import embeds
@@ -45,6 +46,7 @@ class DiscordPublisher:
         self._bus.subscribe(BloodMoonImminent, self._on_imminent)
         self._bus.subscribe(BloodMoonStarted, self._on_started)
         self._bus.subscribe(BloodMoonEnded, self._on_ended)
+        self._bus.subscribe(ServerRestartWarning, self._on_restart)
 
     async def run(self) -> None:
         await self.client.start(self._cfg.discord_token)
@@ -65,6 +67,9 @@ class DiscordPublisher:
 
     async def _on_started(self, event: BloodMoonStarted) -> None:
         await self._post(embeds.started(event), ping=True)
+
+    async def _on_restart(self, event: ServerRestartWarning) -> None:
+        await self._post(embeds.restart(event))
 
     async def _on_ended(self, event: BloodMoonEnded) -> None:
         if self._db is not None:

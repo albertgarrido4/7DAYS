@@ -13,6 +13,7 @@ from pathlib import Path
 import aiosqlite
 
 from ..domain.stats import HordeReport
+from ..models import Position
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,22 @@ CREATE TABLE IF NOT EXISTS bloodmoon_kills (
 );
 
 CREATE INDEX IF NOT EXISTS idx_kills_player ON bloodmoon_kills(player_key);
+
+-- Homes must survive a restart of both the bot and the server (teleport rule 4).
+CREATE TABLE IF NOT EXISTS homes (
+    player_key  TEXT PRIMARY KEY,
+    player_name TEXT NOT NULL,
+    x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+-- Last death position, for !back. Persisted too, so a bot restart doesn't lose it.
+CREATE TABLE IF NOT EXISTS deaths (
+    player_key  TEXT PRIMARY KEY,
+    player_name TEXT NOT NULL,
+    x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+    died_at     TEXT NOT NULL
+);
 """
 
 
@@ -73,6 +90,46 @@ class Database:
         )
         await self._conn.commit()
         return horde_id
+
+    # ── teleports ───────────────────────────────────────────────────────────
+
+    async def set_home(self, key: str, name: str, position: Position) -> None:
+        await self._upsert_position("homes", "updated_at", key, name, position)
+
+    async def get_home(self, key: str) -> Position | None:
+        return await self._get_position("homes", key)
+
+    async def set_death(self, key: str, name: str, position: Position) -> None:
+        await self._upsert_position("deaths", "died_at", key, name, position)
+
+    async def get_death(self, key: str) -> Position | None:
+        return await self._get_position("deaths", key)
+
+    async def _upsert_position(
+        self, table: str, timestamp_column: str, key: str, name: str, position: Position
+    ) -> None:
+        # `table` and `timestamp_column` are never user input — they're literals from the four
+        # methods above. The values always go through placeholders.
+        await self._conn.execute(
+            f"INSERT INTO {table} (player_key, player_name, x, y, z, {timestamp_column})"  # noqa: S608
+            f" VALUES (?, ?, ?, ?, ?, datetime('now'))"
+            f" ON CONFLICT(player_key) DO UPDATE SET"
+            f"   player_name = excluded.player_name,"
+            f"   x = excluded.x, y = excluded.y, z = excluded.z,"
+            f"   {timestamp_column} = excluded.{timestamp_column}",
+            (key, name, position.x, position.y, position.z),
+        )
+        await self._conn.commit()
+
+    async def _get_position(self, table: str, key: str) -> Position | None:
+        cursor = await self._conn.execute(
+            f"SELECT x, y, z FROM {table} WHERE player_key = ?",  # noqa: S608
+            (key,),
+        )
+        row = await cursor.fetchone()
+        return Position(x=row[0], y=row[1], z=row[2]) if row else None
+
+    # ── history ─────────────────────────────────────────────────────────────
 
     async def leaderboard(self, limit: int = 10) -> list[tuple[str, str, int, int]]:
         """All-time totals across non-partial hordes: (key, last known name, kills, deaths)."""

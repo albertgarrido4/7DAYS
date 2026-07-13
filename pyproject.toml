@@ -7,6 +7,9 @@ dependencies = [
     "discord.py>=2.3",
     "aiosqlite>=0.19",
     "python-dotenv>=1.0",
+    # Neither Windows nor the `python:slim` images ship a system tz database, and the restart
+    # warnings run on wall-clock time in a named zone.
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]

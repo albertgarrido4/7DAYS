@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 
+from ..models import Position
 from .events import (
     ChatMessage,
     GamePref,
@@ -53,6 +54,13 @@ GAME_TIME_RE = re.compile(r"^Day\s+(\d+),\s*(\d{1,2}):(\d{2})\s*$", re.IGNORECAS
 # field in a future version is simply ignored instead of breaking the match.
 PLAYER_HEAD_RE = re.compile(r"^\s*\d+\.\s+id=(\d+),\s*(.+?),\s*pos=", re.IGNORECASE)
 KEY_VALUE_RE = re.compile(r"(\w+)=([^,]+)")
+
+# `pos=(-45.3, 39.0, 96.7)` needs its own regex: the value contains commas, so the generic
+# key=value pass above chops it at the first one. Position is what `!sethome` / `!back` are
+# built on, so getting this wrong silently breaks the whole teleport system.
+POSITION_RE = re.compile(
+    r"pos=\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)", re.IGNORECASE
+)
 
 PLAYER_TOTAL_RE = re.compile(r"^Total of (\d+) in the game\s*$", re.IGNORECASE)
 
@@ -105,6 +113,13 @@ def _parse_player_entry(body: str) -> PlayerListEntry | None:
 
     platform_id = fields.get("pltfmid") or None
 
+    position: Position | None = None
+    if pos := POSITION_RE.search(body):
+        try:
+            position = Position(float(pos.group(1)), float(pos.group(2)), float(pos.group(3)))
+        except ValueError:
+            position = None
+
     return PlayerListEntry(
         entity_id=entity_id,
         name=name,
@@ -112,6 +127,7 @@ def _parse_player_entry(body: str) -> PlayerListEntry | None:
         zombie_kills=zombie_kills,
         player_kills=_to_int(fields.get("players")) or 0,
         deaths=_to_int(fields.get("deaths")) or 0,
+        position=position,
         level=_to_int(fields.get("level")),
         health=_to_int(fields.get("health")),
         ping=_to_int(fields.get("ping")),

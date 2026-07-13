@@ -16,6 +16,7 @@ from ..domain.events import (
     BloodMoonImminent,
     BloodMoonStarted,
     BloodMoonTonight,
+    ServerRestartWarning,
 )
 from ..domain.stats import HordeReport
 
@@ -23,6 +24,7 @@ ORANGE = 0xE67E22
 BLOOD_RED = 0xC0392B
 GREEN = 0x2ECC71
 GREY = 0x95A5A6
+BLUE = 0x3498DB
 
 MEDALS = ["🥇", "🥈", "🥉"]
 MAX_RANKED = 15
@@ -101,6 +103,21 @@ def started(event: BloodMoonStarted) -> discord.Embed:
             )
         )
     return embed
+
+
+def restart(event: ServerRestartWarning) -> discord.Embed:
+    when = event.restart_at.strftime("%H:%M")
+    if event.minutes_left <= 1:
+        return discord.Embed(
+            title="🔄 Reinicio inminente",
+            description="El servidor se reinicia **ahora**. Poneos a salvo y desconectad.",
+            color=BLUE,
+        )
+    return discord.Embed(
+        title=f"🔄 Reinicio en {event.minutes_left} minutos",
+        description=f"El servidor se reinicia a las **{when}**. Buscad un sitio seguro.",
+        color=BLUE,
+    )
 
 
 def report(event: BloodMoonEnded) -> discord.Embed:

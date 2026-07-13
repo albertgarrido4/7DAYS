@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from sevendays_bot.models import Position
 from sevendays_bot.telnet.events import (
     ChatMessage,
     GamePref,
@@ -56,6 +57,23 @@ def test_player_list_entry():
     assert event.platform_id == "Steam_76561198000000001"
     assert event.key == "Steam_76561198000000001"
     assert event.is_stable
+
+
+def test_player_list_entry_position():
+    """`pos=(x, y, z)` lleva comas dentro, así que necesita su propio regex: el parseo genérico
+    de `clave=valor` lo cortaría en la primera coma. De esto dependen !sethome y !back."""
+    event = parse_line(LP_LINE)
+    assert event.position == Position(-45.3, 39.0, 96.7)
+
+
+def test_player_list_entry_with_an_unreadable_position_still_counts_kills():
+    """Una posición ilegible degrada los teleports, pero NO debe tirar el ranking de la horda:
+    los contadores de kills siguen ahí. `position=None` y seguimos."""
+    line = LP_LINE.replace("pos=(-45.3, 39.0, 96.7)", "pos=?")
+    event = parse_line(line)
+    assert isinstance(event, PlayerListEntry)
+    assert event.position is None
+    assert event.zombie_kills == 340
 
 
 def test_player_list_entry_survives_an_unknown_extra_field():

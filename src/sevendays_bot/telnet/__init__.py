@@ -1,5 +1,5 @@
-from .client import TelnetAuthError, TelnetClient
-from .parser import parse_line
-from .poller import Poller
+"""Telnet transport layer.
 
-__all__ = ["TelnetAuthError", "TelnetClient", "Poller", "parse_line"]
+Deliberately empty: re-exporting the submodules here creates import cycles as soon as anything
+below imports `telnet.events` (which the domain does). Import the modules directly.
+"""

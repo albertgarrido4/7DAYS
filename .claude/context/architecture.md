@@ -7,30 +7,43 @@ esa suciedad. De ahí las tres capas:
 
 ```
 ┌─ transporte ──────────────────────────────────────────────┐
-│  telnet/client.py   socket asyncio, login, reconexión con  │
-│                     backoff, cola de comandos salientes    │
+│  telnet/client.py    socket asyncio, login, reconexión     │
+│  telnet/poller.py    gt cada 30s · lp cada 3s              │
+│  telnet/executor.py  commands.* → strings de telnet        │
 └───────────────────────────┬───────────────────────────────┘
                             │ str (líneas crudas)
 ┌─ traducción ──────────────▼───────────────────────────────┐
 │  telnet/parser.py   línea cruda → Event tipado (o None)    │
-│  telnet/events.py   dataclasses: ChatMessage, PlayerList…  │
+│  telnet/events.py   ChatMessage, PlayerListEntry, GameTime…│
 └───────────────────────────┬───────────────────────────────┘
                             │ Event
 ┌─ dominio ─────────────────▼───────────────────────────────┐
-│  bus.py             pub/sub asíncrono                      │
+│  bus.py               pub/sub asíncrono                    │
 │  domain/bloodmoon.py  máquina de estados de la horda       │
-│  domain/stats.py    snapshots y deltas de kills            │
-│  storage/db.py      SQLite (hordas + participaciones)      │
-└───────────────────────────┬───────────────────────────────┘
-                            │ BloodMoonStarted / BloodMoonEnded…
-┌─ presentación ────────────▼───────────────────────────────┐
-│  bot/cogs/*.py      suscriptores que postean en Discord    │
-│  bot/embeds.py      construcción de los embeds             │
-└───────────────────────────────────────────────────────────┘
+│  domain/teleport.py   !sethome / !home / !back + warmup    │
+│  domain/restart.py    aviso del reinicio (reloj real)      │
+│  domain/stats.py      snapshots, deltas, registro jugadores│
+│  storage/db.py        SQLite: hordas, casas, muertes       │
+└──────────┬────────────────────────────┬───────────────────┘
+           │ BloodMoonEnded…            │ commands.Say / TeleportPlayer
+┌─ salidas ▼────────────────┐           │
+│  bot/publisher.py Discord │           └──▶ vuelve a telnet/executor.py
+│  bot/embeds.py    embeds  │
+│  game/chat.py     say     │
+└───────────────────────────┘
 ```
 
-Las flechas van **solo hacia abajo**. `domain/` no importa `discord`. `telnet/` no importa
-`domain/`. Esto es lo que permite testear todo sin red y sin Discord.
+Las flechas de dependencia van **solo hacia abajo**. `domain/` no importa `discord` ni
+`telnet.client`. `telnet/` no importa `domain/`. Esto es lo que permite testear todo sin red,
+sin Discord y sin juego.
+
+**Los comandos salientes son la excepción aparente, y por eso existe `commands.py` en la raíz**
+(decisión D10): el dominio publica una *intención* (`Say`, `TeleportPlayer`,
+`RequestPlayerList`) y `telnet/executor.py` es lo único que la traduce a un string de telnet.
+Si el dominio llamase al cliente directamente tendrías un import circular (ya pasó con el
+poller) y la lógica de teleports dejaría de ser testeable.
+
+`models.py` (con `Position`) también vive en la raíz por lo mismo: lo necesitan las dos capas.
 
 ## EventBus
 
@@ -44,16 +57,19 @@ Las flechas van **solo hacia abajo**. `domain/` no importa `discord`. `telnet/` 
 ## Poller
 
 `telnet/poller.py` manda comandos periódicamente. Las respuestas llegan por el mismo stream y
-las recoge el parser normal:
+las recoge el parser normal (no hay correlación petición/respuesta).
 
-| Comando | Frecuencia normal | Durante la horda |
+| Comando | Frecuencia | De qué depende |
 |---|---|---|
-| `gt` | cada 30 s | cada 30 s |
-| `lp` | cada 60 s | cada 30 s |
+| `gt` | 30 s | La máquina de estados de la horda |
+| `lp` | **3 s** | Ranking de kills · posición de muerte (`!back`) · detección de movimiento en el warmup |
 
-`lp` se sondea más a menudo durante la horda para que el snapshot final esté lo más pegado
-posible al minuto de cierre (si un jugador se desconecta antes del final, su último snapshot
-conocido es el que cuenta).
+`lp` va rápido porque tres cosas distintas dependen de su frescura, y todas se degradan **en
+silencio** si lo subes. Ver decisión D7.
+
+Además, el warmup de un teleport **fuerza** un `lp` fuera de cadencia
+(`commands.RequestPlayerList`): una posición de hace 3 segundos es justo lo bastante vieja como
+para no ver el movimiento que el warmup existe para detectar.
 
 ## Máquina de estados de la Blood Moon
 
