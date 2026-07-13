@@ -17,9 +17,32 @@ from .models import Position
 
 @dataclass(frozen=True, slots=True)
 class Say:
-    """Send a line to the in-game global chat."""
+    """Send a line to the in-game global chat, visible to everyone."""
 
     text: str
+    color: str | None = None
+    """Hex, no `#` (e.g. "FF0000"). The executor wraps it in 7DTD's rich-text tags."""
+
+
+@dataclass(frozen=True, slots=True)
+class PrivateMessage:
+    """Send a line to ONE player.
+
+    Used for anything that only concerns that player (teleport countdowns, errors). Without
+    this, five countdown ticks per teleport would spam the global chat for everyone.
+
+    Vanilla 7DTD has no private-message console command — it comes from mods, and the exact
+    name varies. The executor drives it from a configurable template
+    (`PRIVATE_MESSAGE_COMMAND`) and falls back to a name-prefixed global `say` when private
+    messaging is off.
+    """
+
+    target: str
+    """Entity id, platform id or name."""
+    player_name: str
+    """Only used by the global-say fallback, to address the player by name."""
+    text: str
+    color: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

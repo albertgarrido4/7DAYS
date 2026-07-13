@@ -45,58 +45,62 @@ class GameChatAnnouncer:
         self._bus.subscribe(BloodMoonEnded, self._on_ended)
         self._bus.subscribe(ServerRestartWarning, self._on_restart)
 
+    async def _blood(self, text: str) -> None:
+        """Everything blood-moon related goes out in red."""
+        await self._bus.publish(Say(text=text, color=self._cfg.color_bloodmoon))
+
     async def _say(self, text: str) -> None:
-        await self._bus.publish(Say(text=text))
+        await self._bus.publish(Say(text=text, color=self._cfg.color_info))
 
     async def _on_forecast(self, event: BloodMoonForecast) -> None:
         noun = "dia" if event.days_until == 1 else "dias"
         if event.uncertain and event.window:
             low, high = event.window
-            await self._say(
+            await self._blood(
                 f"[BLOOD MOON] Se acerca la horda: puede caer entre el dia {low} y el {high}."
             )
             return
-        await self._say(
+        await self._blood(
             f"[BLOOD MOON] Faltan {event.days_until} {noun} "
             f"para la horda del dia {event.horde_day}."
         )
 
     async def _on_tonight(self, event: BloodMoonTonight) -> None:
-        await self._say(
+        await self._blood(
             f"[BLOOD MOON] Hoy es dia {event.horde_day}: la horda entra a las 22:00. Preparaos."
         )
 
     async def _on_imminent(self, event: BloodMoonImminent) -> None:
-        await self._say(
+        await self._blood(
             f"[BLOOD MOON] La horda entra en 1 hora de juego "
             f"(~{event.real_minutes_left:.0f} min reales). "
             f"Ultima oportunidad para volver a la base."
         )
 
     async def _on_started(self, event: BloodMoonStarted) -> None:
-        await self._say(f"[BLOOD MOON] La horda del dia {event.horde_day} ha EMPEZADO. Suerte.")
+        await self._blood(f"[BLOOD MOON] La horda del dia {event.horde_day} ha EMPEZADO. Suerte.")
 
     async def _on_ended(self, event: BloodMoonEnded) -> None:
         report = event.report
-        await self._say(
+        await self._blood(
             f"[BLOOD MOON] Horda del dia {report.day} terminada. "
             f"{report.total_kills} zombis matados."
         )
 
         if report.partial:
-            await self._say(
+            await self._blood(
                 "[BLOOD MOON] (El bot se conecto con la horda empezada: recuento parcial)"
             )
 
         ranked = [s for s in report.scores if s.kills > 0][:PODIUM]
         if not ranked:
-            await self._say("[BLOOD MOON] Nadie mato un solo zombi.")
+            await self._blood("[BLOOD MOON] Nadie mato un solo zombi.")
             return
 
         podium = " | ".join(
             f"{i + 1}. {score.name}: {score.kills}" for i, score in enumerate(ranked)
         )
-        await self._say(f"[BLOOD MOON] Ranking: {podium}")
+        await self._blood(f"[BLOOD MOON] Ranking: {podium}")
 
     async def _on_restart(self, event: ServerRestartWarning) -> None:
         if event.minutes_left <= 1:

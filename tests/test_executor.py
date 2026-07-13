@@ -3,7 +3,79 @@ malicious string can turn into a server command."""
 
 from __future__ import annotations
 
-from sevendays_bot.telnet.executor import SAY_MAX_LENGTH, sanitise_say
+import pytest
+
+from sevendays_bot.bus import EventBus
+from sevendays_bot.commands import PrivateMessage, Say
+from sevendays_bot.telnet.executor import SAY_MAX_LENGTH, colourise, sanitise_say
+
+from .conftest import make_config
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    async def send(self, command: str) -> None:
+        self.sent.append(command)
+
+
+@pytest.fixture
+def executor():
+    from sevendays_bot.telnet.executor import TelnetExecutor
+
+    def _build(**overrides):
+        bus = EventBus()
+        client = FakeClient()
+        ex = TelnetExecutor(client, bus, make_config(dry_run=False, **overrides))
+        ex.register()
+        return bus, client
+
+    return _build
+
+
+# ── colores ─────────────────────────────────────────────────────────────────
+
+
+def test_colourise_wraps_in_7dtd_rich_text_tags():
+    assert colourise("hola", "FF0000") == "[FF0000]hola[-]"
+
+
+def test_colourise_without_a_colour_leaves_the_text_alone():
+    assert colourise("hola", None) == "hola"
+
+
+async def test_say_goes_out_coloured(executor):
+    bus, client = executor()
+    await bus.publish(Say(text="La horda ha empezado", color="FF0000"))
+    assert client.sent == ['say "[FF0000]La horda ha empezado[-]"']
+
+
+# ── mensajes privados ───────────────────────────────────────────────────────
+
+
+async def test_private_message_uses_the_configured_command(executor):
+    bus, client = executor()
+    await bus.publish(
+        PrivateMessage(target="171", player_name="Albert", text="3...", color="00FF00")
+    )
+    assert client.sent == ['pm 171 "[00FF00]3...[-]"']
+
+
+async def test_private_message_falls_back_to_global_say_when_unavailable(executor):
+    """Si el servidor no tiene comando de privados, nadie debe quedarse sin su feedback: se
+    manda por el chat global, dirigiéndose al jugador por su nombre."""
+    bus, client = executor(private_messages_enabled=False)
+    await bus.publish(
+        PrivateMessage(target="171", player_name="Albert", text="3...", color="00FF00")
+    )
+    assert client.sent == ['say "[00FF00]Albert: 3...[-]"']
+
+
+async def test_a_custom_private_message_command_template_is_honoured(executor):
+    bus, client = executor(private_message_command="whisper {target} {text}")
+    await bus.publish(PrivateMessage(target="171", player_name="Albert", text="hola"))
+    assert client.sent == ["whisper 171 hola"]
 
 
 def test_a_quote_in_a_player_name_cannot_break_out_of_the_say_argument():

@@ -71,6 +71,15 @@ def _int_list(name: str, default: str) -> tuple[int, ...]:
     return tuple(sorted(values, reverse=True))
 
 
+def _hex_colour(name: str, default: str) -> str:
+    raw = os.getenv(name, default).strip().lstrip("#").upper() or default
+    if len(raw) != 6 or any(c not in "0123456789ABCDEF" for c in raw):
+        raise ConfigError(
+            f"{name} debe ser un color hexadecimal de 6 dígitos, ej. 'FF0000'. Recibido: {raw!r}"
+        )
+    return raw
+
+
 def _time_of_day(name: str, default: str) -> tuple[int, int]:
     raw = os.getenv(name, default).strip() or default
     try:
@@ -105,6 +114,10 @@ class Config:
     imminent_hour: int
 
     game_chat_enabled: bool
+    color_info: str
+    color_bloodmoon: str
+    private_messages_enabled: bool
+    private_message_command: str
 
     timezone: str
     restart_enabled: bool
@@ -165,6 +178,12 @@ class Config:
             tonight_hour=_int("TONIGHT_HOUR", 6),
             imminent_hour=_int("IMMINENT_HOUR", 21),
             game_chat_enabled=_bool("GAME_CHAT_ENABLED", True),
+            color_info=_hex_colour("COLOR_INFO", "00FF00"),
+            color_bloodmoon=_hex_colour("COLOR_BLOODMOON", "FF0000"),
+            private_messages_enabled=_bool("PRIVATE_MESSAGES_ENABLED", True),
+            private_message_command=os.getenv(
+                "PRIVATE_MESSAGE_COMMAND", 'pm {target} "{text}"'
+            ).strip(),
             timezone=os.getenv("TIMEZONE", "Europe/Madrid").strip(),
             restart_enabled=_bool("RESTART_ENABLED", True),
             restart_time=_time_of_day("RESTART_TIME", "09:00"),

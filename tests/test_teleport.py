@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from sevendays_bot.bus import EventBus
-from sevendays_bot.commands import RequestPlayerList, Say, TeleportPlayer
+from sevendays_bot.commands import PrivateMessage, RequestPlayerList, Say, TeleportPlayer
 from sevendays_bot.domain.stats import PlayerRegistry
 from sevendays_bot.domain.teleport import TeleportManager
 from sevendays_bot.models import Position
@@ -58,7 +58,11 @@ def build(bus, db, collector):
     """Returns a factory so a test can tweak the config."""
 
     def _build(**config_overrides):
-        cfg = make_config(teleport_warmup=0, **config_overrides)
+        # Warmup 0 by default: the wait itself is just `asyncio.sleep`, there's nothing to
+        # verify about it, and a real 5s wait per test would make the suite crawl. The
+        # countdown test overrides it.
+        config_overrides.setdefault("teleport_warmup", 0)
+        cfg = make_config(**config_overrides)
         registry = PlayerRegistry()
         bloodmoon = {"active": False}
         manager = TeleportManager(
@@ -70,7 +74,7 @@ def build(bus, db, collector):
 
         server = FakeServer(bus, registry)
         bus.subscribe(RequestPlayerList, server.on_request)
-        collector.watch(Say, TeleportPlayer)
+        collector.watch(PrivateMessage, Say, TeleportPlayer)
         return manager, server, bloodmoon
 
     return _build
@@ -88,7 +92,12 @@ async def chat(bus: EventBus, text: str, *, entry: PlayerListEntry) -> None:
 
 
 def said(collector) -> str:
-    return " || ".join(s.text for s in collector.of(Say))
+    """Todo lo que se le ha dicho al jugador (en privado), en minúsculas.
+
+    Los tests comprueban el *contenido*, no las mayúsculas: reformular un mensaje no debería
+    romper un test, pero cambiar lo que se le dice al jugador sí.
+    """
+    return " || ".join(m.text for m in collector.of(PrivateMessage)).casefold()
 
 
 # ── !sethome ────────────────────────────────────────────────────────────────
@@ -232,6 +241,42 @@ async def test_unverifiable_position_cancels_rather_than_allows(bus, db, build, 
     assert not collector.of(TeleportPlayer)
 
 
+async def test_the_warmup_counts_down_out_loud(bus, db, build, collector):
+    """5... 4... 3... 2... 1... Teleporting. Un tick por segundo, privado al jugador."""
+    manager, server, _ = build(teleport_warmup=3)
+    albert = player("Albert", pos=SPOT)
+    server.online(albert)
+    await db.set_home(albert.key, albert.name, HOME)
+
+    await chat(bus, "!home", entry=albert)
+    await manager.drain()
+
+    ticks = [m.text for m in collector.of(PrivateMessage)]
+    assert "3..." in ticks
+    assert "2..." in ticks
+    assert "1..." in ticks
+    assert ticks.index("3...") < ticks.index("2...") < ticks.index("1...")
+    assert "Teleporting..." in ticks
+    assert len(collector.of(TeleportPlayer)) == 1
+
+
+async def test_teleport_feedback_is_private_not_global(bus, db, build, collector):
+    """Nada de esto le importa al resto del server. Y un countdown de 5 ticks por teleport en
+    el chat global sería insufrible."""
+    manager, server, _ = build()
+    albert = player("Albert", pos=SPOT)
+    server.online(albert)
+    await db.set_home(albert.key, albert.name, HOME)
+
+    await chat(bus, "!home", entry=albert)
+    await manager.drain()
+
+    messages = collector.of(PrivateMessage)
+    assert messages
+    assert all(m.target == str(albert.entity_id) for m in messages)
+    assert not collector.of(Say)  # ni un solo mensaje al chat global
+
+
 # ── !back ───────────────────────────────────────────────────────────────────
 
 
@@ -322,7 +367,7 @@ async def test_home_can_be_blocked_during_the_bloodmoon(bus, db, build, collecto
     await manager.drain()
 
     assert not collector.of(TeleportPlayer)
-    assert "Blood Moon" in said(collector)
+    assert "blood moon" in said(collector)
 
 
 async def test_home_is_allowed_during_the_bloodmoon_by_default(bus, db, build, collector):

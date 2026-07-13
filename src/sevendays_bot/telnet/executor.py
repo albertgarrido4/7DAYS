@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 
 from ..bus import EventBus
-from ..commands import RequestPlayerList, Say, TeleportPlayer
+from ..commands import PrivateMessage, RequestPlayerList, Say, TeleportPlayer
 from ..config import Config
 from .client import TelnetClient
 
@@ -29,6 +29,18 @@ def sanitise_say(text: str) -> str:
     return cleaned[:SAY_MAX_LENGTH]
 
 
+def colourise(text: str, color: str | None) -> str:
+    """Wrap text in 7DTD's rich-text colour tags: `[RRGGBB]texto[-]`.
+
+    `[-]` pops back to the previous colour. The tag itself contains no quotes, so it survives
+    `sanitise_say` unchanged — but colour it *after* sanitising anyway, so a player-supplied
+    string can never inject a tag of its own.
+    """
+    if not color:
+        return text
+    return f"[{color}]{text}[-]"
+
+
 class TelnetExecutor:
     def __init__(self, client: TelnetClient, bus: EventBus, cfg: Config) -> None:
         self._client = client
@@ -37,6 +49,7 @@ class TelnetExecutor:
 
     def register(self) -> None:
         self._bus.subscribe(Say, self._on_say)
+        self._bus.subscribe(PrivateMessage, self._on_private_message)
         self._bus.subscribe(TeleportPlayer, self._on_teleport)
         self._bus.subscribe(RequestPlayerList, self._on_request_players)
 
@@ -52,7 +65,23 @@ class TelnetExecutor:
         await self._client.send(command)
 
     async def _on_say(self, command: Say) -> None:
-        await self._write(f'say "{sanitise_say(command.text)}"')
+        body = colourise(sanitise_say(command.text), command.color)
+        await self._write(f'say "{body}"')
+
+    async def _on_private_message(self, command: PrivateMessage) -> None:
+        text = sanitise_say(command.text)
+
+        if not self._cfg.private_messages_enabled:
+            # No private-message command available → fall back to global chat, addressing the
+            # player by name. Noisier, but nobody silently loses their teleport feedback.
+            body = colourise(f"{command.player_name}: {text}", command.color)
+            await self._write(f'say "{body}"')
+            return
+
+        body = colourise(text, command.color)
+        await self._write(
+            self._cfg.private_message_command.format(target=command.target, text=body)
+        )
 
     async def _on_teleport(self, command: TeleportPlayer) -> None:
         pos = command.position

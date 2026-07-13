@@ -22,7 +22,7 @@ import logging
 from dataclasses import dataclass
 
 from ..bus import EventBus
-from ..commands import RequestPlayerList, Say, TeleportPlayer
+from ..commands import PrivateMessage, RequestPlayerList, TeleportPlayer
 from ..config import Config
 from ..models import Position
 from ..storage.db import Database
@@ -124,9 +124,9 @@ class TeleportManager:
             return
 
         if command == HELP:
-            await self._say(
-                f"{entry.name}: !sethome guarda tu casa · !home te lleva a ella · "
-                f"!back a tu última muerte"
+            await self._tell(
+                entry,
+                "!sethome guarda tu casa · !home te lleva a ella · !back a tu última muerte",
             )
             return
         if command == SETHOME:
@@ -139,26 +139,26 @@ class TeleportManager:
 
     async def _set_home(self, entry: PlayerListEntry) -> None:
         if entry.position is None:
-            await self._say(f"{entry.name}: no puedo leer tu posición ahora mismo, prueba otra vez")
+            await self._tell(entry, "No puedo leer tu posición ahora mismo, prueba otra vez.")
             return
         await self._db.set_home(entry.key, entry.name, entry.position)
-        await self._say(f"{entry.name}: casa guardada en {entry.position}")
+        await self._tell(entry, f"Casa guardada en {entry.position}.")
 
     async def _start_teleport(self, entry: PlayerListEntry, command: str) -> None:
         if command == HOME and self._blocked_by_bloodmoon():
-            await self._say(f"{entry.name}: no puedes usar !home durante la Blood Moon")
+            await self._tell(entry, "No puedes usar !home durante la Blood Moon.")
             return
         if command == BACK and self._blocked_by_bloodmoon(back=True):
-            await self._say(f"{entry.name}: no puedes usar !back durante la Blood Moon")
+            await self._tell(entry, "No puedes usar !back durante la Blood Moon.")
             return
 
         if entry.key in self._in_progress:
-            await self._say(f"{entry.name}: ya tienes un teletransporte en curso")
+            await self._tell(entry, "Ya tienes un teletransporte en curso.")
             return
 
         if (remaining := self._cooldown_remaining(entry.key)) > 0:
-            await self._say(
-                f"{entry.name}: espera {remaining:.0f}s antes de volver a teletransportarte"
+            await self._tell(
+                entry, f"Espera {remaining:.0f}s antes de volver a teletransportarte."
             )
             return
 
@@ -174,13 +174,13 @@ class TeleportManager:
         if command == HOME:
             home = await self._db.get_home(entry.key)
             if home is None:
-                await self._say(f"{entry.name}: no tienes casa. Usa !sethome primero")
+                await self._tell(entry, "No tienes casa. Usa !sethome primero.")
                 return None
             return _Destination(position=home, label="tu casa")
 
         death = await self._db.get_death(entry.key)
         if death is None:
-            await self._say(f"{entry.name}: no hay posición de muerte guardada")
+            await self._tell(entry, "No hay posición de muerte guardada.")
             return None
         return _Destination(position=death, label="tu última muerte")
 
@@ -191,26 +191,29 @@ class TeleportManager:
         self._in_progress.add(key)
         try:
             warmup = self._cfg.teleport_warmup
-            await self._say(
-                f"{entry.name}: teletransporte en {warmup} segundos, no te muevas..."
-            )
+            await self._tell(entry, f"Teletransporte a {destination.label}. No te muevas...")
 
+            # The "before" reading is taken BEFORE the countdown, so the countdown itself is
+            # the window we're watching. Taking it after would leave a blind second.
             before = await self._fresh(key)
             if before is None:
-                await self._say(f"{entry.name}: no te encuentro en el servidor, cancelado")
+                await self._tell(entry, "No te encuentro en el servidor. Cancelado.")
                 return
 
-            await asyncio.sleep(warmup)
+            for remaining in range(warmup, 0, -1):
+                await self._tell(entry, f"{remaining}...")
+                await asyncio.sleep(1)
+
+            await self._tell(entry, "Teleporting...")
 
             after = await self._fresh(key)
             if after is None:
-                await self._say(f"{entry.name}: no te encuentro en el servidor, cancelado")
+                await self._tell(entry, "No te encuentro en el servidor. Cancelado.")
                 return
 
             if self._moved(before, after) or self._took_damage(before, after):
-                await self._say(
-                    f"{entry.name}: teletransporte cancelado "
-                    f"(te has movido o te han golpeado)"
+                await self._tell(
+                    entry, "Teletransporte cancelado (te has movido o te han golpeado)."
                 )
                 return
 
@@ -218,7 +221,7 @@ class TeleportManager:
                 TeleportPlayer(target=str(entry.entity_id), position=destination.position)
             )
             self._last_teleport[key] = asyncio.get_running_loop().time()
-            await self._say(f"{entry.name}: teletransportado a {destination.label}")
+            await self._tell(entry, f"Teletransportado a {destination.label}.")
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - a failed TP must not take down the bot
@@ -277,5 +280,14 @@ class TeleportManager:
         elapsed = asyncio.get_running_loop().time() - last
         return max(0.0, self._cfg.teleport_cooldown - elapsed)
 
-    async def _say(self, text: str) -> None:
-        await self._bus.publish(Say(text=text))
+    async def _tell(self, entry: PlayerListEntry, text: str) -> None:
+        """Message ONE player. Teleport feedback concerns nobody else — and a 5-tick countdown
+        broadcast to global chat, once per teleport, would be unbearable."""
+        await self._bus.publish(
+            PrivateMessage(
+                target=str(entry.entity_id),
+                player_name=entry.name,
+                text=text,
+                color=self._cfg.color_info,
+            )
+        )
