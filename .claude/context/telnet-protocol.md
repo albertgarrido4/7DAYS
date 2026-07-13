@@ -20,11 +20,25 @@ Detalles de esta versión que sorprenden:
 - **La vida no tiene tope 100** (`health=300` en un jugador de nivel 279). Nunca asumas un
   máximo: la detección de daño compara si la vida **baja**, no contra un valor fijo.
 
-### Qué falta por verificar
+### Estado de la verificación
 
-Lo de arriba se confirmó con un solo jugador conectado y sin actividad. **Siguen sin muestra
-real**: `GMSG:` (join / left / died), las líneas de `Chat`, y las respuestas a `say` y
-`teleportplayer`. Para capturarlas hay que estar dentro del juego hablando y muriéndose.
+Validado **en vivo** contra el servidor (2026-07-13, sesión con `DRY_RUN=true`):
+
+- ✅ `gt`, `lp` (con `pos` y `health`), `gg`, línea de estado `Time: ... Ply/Zom`
+- ✅ Líneas de `Chat`: los comandos `!sethome` / `!home` / `!back` / `!tp` se reconocen
+- ✅ `GMSG: Player 'X' died` → la posición de muerte se captura del caché de `lp`
+- ✅ Ciclo completo de horda: aviso → inicio → informe con el delta de kills correcto
+
+**Lo único que sigue a ciegas: `say` y `teleportplayer`.** `DRY_RUN` los bloquea por diseño, así
+que el bot ha *decidido* mandarlos correctamente pero **nunca se han enviado al servidor**. Si
+V 3.0.0 cambió la sintaxis, saltará al poner `DRY_RUN=false` y no antes.
+
+Para comprobarlo a mano por telnet:
+
+```
+say "prueba"
+teleportplayer 171 2334 3 -2620
+```
 
 ## Conexión
 
