@@ -114,6 +114,8 @@ class Config:
     imminent_hour: int
 
     game_chat_enabled: bool
+    welcome_enabled: bool
+    welcome_delay: float
     color_info: str
     color_bloodmoon: str
     private_messages_enabled: bool
@@ -178,6 +180,10 @@ class Config:
             tonight_hour=_int("TONIGHT_HOUR", 6),
             imminent_hour=_int("IMMINENT_HOUR", 21),
             game_chat_enabled=_bool("GAME_CHAT_ENABLED", True),
+            welcome_enabled=_bool("WELCOME_ENABLED", True),
+            # The client's chat isn't ready the instant the server logs the join; a greeting
+            # fired at t=0 can land before the player can see it.
+            welcome_delay=_float("WELCOME_DELAY", 5.0),
             color_info=_hex_colour("COLOR_INFO", "00FF00"),
             color_bloodmoon=_hex_colour("COLOR_BLOODMOON", "FF0000"),
             private_messages_enabled=_bool("PRIVATE_MESSAGES_ENABLED", True),

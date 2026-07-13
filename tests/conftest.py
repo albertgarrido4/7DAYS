@@ -26,6 +26,8 @@ def make_config(**overrides) -> Config:
         tonight_hour=6,
         imminent_hour=21,
         game_chat_enabled=True,
+        welcome_enabled=True,
+        welcome_delay=0.0,
         color_info="00FF00",
         color_bloodmoon="FF0000",
         private_messages_enabled=True,

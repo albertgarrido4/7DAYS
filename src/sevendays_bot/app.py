@@ -12,6 +12,7 @@ from .domain.bloodmoon import BloodMoonTracker
 from .domain.restart import RestartAnnouncer
 from .domain.teleport import TeleportManager
 from .game.chat import GameChatAnnouncer
+from .game.welcome import WelcomeAnnouncer
 from .storage.db import Database
 from .telnet.client import TelnetClient
 from .telnet.executor import TelnetExecutor
@@ -64,6 +65,9 @@ async def main() -> None:
     # ── outputs ─────────────────────────────────────────────────────────────
     game_chat = GameChatAnnouncer(bus, cfg)
     game_chat.register()
+
+    welcome = WelcomeAnnouncer(bus, cfg)
+    welcome.register()
 
     publisher = DiscordPublisher(cfg, bus, db)
     publisher.register()
