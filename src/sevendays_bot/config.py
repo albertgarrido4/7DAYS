@@ -71,45 +71,35 @@ def _int_list(name: str, default: str) -> tuple[int, ...]:
     return tuple(sorted(values, reverse=True))
 
 
-# Vanilla 7DTD zombie class names. Deliberately a fixed allowlist rather than "whatever the
-# game knows about": entity *ids* shift between versions, and a stale id spawns a trader or a
-# vehicle instead of a zombie.
-#
-# Left out on purpose (add them via APOCALYPSE_ZOMBIES if you want the pain):
-#   zombieScreamer   — spawns more zombies, which fights our own headcount cap
+# Kept out of the spawn pool by default:
+#   zombieScreamer   — calls in more zombies, which fights our own headcount cap
 #   zombieDemolition — one mistake and there's no base left
-#
-# Verify against your server with `listknownentitytypes` over telnet.
-DEFAULT_ZOMBIES = (
-    "zombieArlene", "zombieBoe", "zombieDarlene", "zombieJoe", "zombieMarlene",
-    "zombieSteve", "zombieYo", "zombieBiker", "zombieBusinessMan", "zombieBurnt",
-    "zombieFatCop", "zombieFatHawaiian", "zombieLumberjack", "zombieMoe",
-    "zombieNurse", "zombieSkateboarder", "zombieSoldier", "zombieUtilityWorker",
-    "zombieSteveCrawler", "zombieSpider", "zombieCop",
-)
+DEFAULT_EXCLUDED = "zombieScreamer,zombieDemolition"
 
 
-def _zombie_list(name: str) -> tuple[str, ...]:
+def _zombie_filter(name: str) -> frozenset[str]:
+    """An OPTIONAL name filter, not the source of truth.
+
+    The real list of spawnable zombies comes from the server itself at startup (see
+    `domain/apocalypse.py`) — entity indices shift between versions, so hardcoding them is how
+    you spawn a trader by accident. This just narrows that list if you only want, say, the
+    feral ones. Empty = every zombie the server knows about.
+    """
     raw = os.getenv(name, "").strip()
     if not raw:
-        return DEFAULT_ZOMBIES
+        return frozenset()
 
     names = [part.strip() for part in raw.split(",") if part.strip()]
-    # Filter here as well as in the executor. A trader or a deer spawning into a horde because
-    # of a typo is exactly the kind of thing that's obvious in hindsight.
-    zombies = tuple(n for n in names if n.lower().startswith("zombie"))
-    if rejected := [n for n in names if n not in zombies]:
+    if rejected := [n for n in names if not n.lower().startswith("zombie")]:
         raise ConfigError(
             f"{name} solo admite entidades cuyo nombre empiece por 'zombie'. "
             f"Rechazadas: {', '.join(rejected)}"
         )
-    if not zombies:
-        raise ConfigError(f"{name} no contiene ningún zombi válido.")
-    return zombies
+    return frozenset(n.casefold() for n in names)
 
 
-def _lower_set(name: str) -> frozenset[str]:
-    raw = os.getenv(name, "").strip()
+def _lower_set(name: str, default: str = "") -> frozenset[str]:
+    raw = os.getenv(name, default).strip()
     return frozenset(part.strip().casefold() for part in raw.split(",") if part.strip())
 
 
@@ -178,8 +168,11 @@ class Config:
     apocalypse_spawn_slots: int
     apocalypse_max_zombies: int
     apocalypse_spawn_interval: float
+    apocalypse_spawn_jitter: float
     apocalypse_spawn_command: str
-    apocalypse_zombies: tuple[str, ...]
+    apocalypse_catalog_command: str
+    apocalypse_zombies: frozenset[str]
+    apocalypse_exclude: frozenset[str]
     apocalypse_admins: frozenset[str]
 
     teleport_enabled: bool
@@ -264,10 +257,19 @@ class Config:
             apocalypse_spawn_slots=_int("APOCALYPSE_SPAWN_SLOTS", 2),
             apocalypse_max_zombies=_int("APOCALYPSE_MAX_ZOMBIES", 60),
             apocalypse_spawn_interval=_float("APOCALYPSE_SPAWN_INTERVAL", 1.0),
+            apocalypse_spawn_jitter=_float("APOCALYPSE_SPAWN_JITTER", 2.0),
+            # `spawnentityat <entityidx> <x> <y> <z>` — the index comes FIRST, and it is a
+            # number, not a class name.
             apocalypse_spawn_command=os.getenv(
-                "APOCALYPSE_SPAWN_COMMAND", "spawnentityat {x} {y} {z} {entity}"
+                "APOCALYPSE_SPAWN_COMMAND", "spawnentityat {entity} {x} {y} {z}"
             ).strip(),
-            apocalypse_zombies=_zombie_list("APOCALYPSE_ZOMBIES"),
+            # Run with no arguments, it prints the index → class-name listing. That's where the
+            # spawnable zombies come from; we never hardcode an index.
+            apocalypse_catalog_command=os.getenv(
+                "APOCALYPSE_CATALOG_COMMAND", "spawnentityat"
+            ).strip(),
+            apocalypse_zombies=_zombie_filter("APOCALYPSE_ZOMBIES"),
+            apocalypse_exclude=_lower_set("APOCALYPSE_EXCLUDE", DEFAULT_EXCLUDED),
             apocalypse_admins=_lower_set("APOCALYPSE_ADMINS"),
             teleport_enabled=_bool("TELEPORT_ENABLED", True),
             teleport_warmup=_int("TELEPORT_WARMUP", 5),

@@ -56,13 +56,18 @@ class TeleportPlayer:
 class SpawnZombie:
     """Spawn one zombie at a position, during an apocalypse horde.
 
-    `entity` is a class name, never a numeric id: ids shift between versions and a stale one
-    would happily spawn a trader, a vehicle or a deer. The executor refuses anything whose name
-    doesn't start with `zombie`, so a typo in the config can't turn the horde into a petting zoo.
+    `spawnentityat` takes a numeric index, so `index` is what actually goes on the wire. But an
+    index means nothing on its own — it's a position in a list that shifts between game versions
+    and mod loadouts, and a stale one spawns a trader or a vehicle instead of a zombie.
+
+    So the `name` travels with it, straight from the server's own entity listing, and the
+    executor refuses to send anything whose name doesn't say zombie. Never build one of these
+    from a hardcoded number.
     """
 
     position: Position
-    entity: str
+    index: int
+    name: str
 
 
 @dataclass(frozen=True, slots=True)

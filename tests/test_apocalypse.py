@@ -13,7 +13,7 @@ from sevendays_bot.domain.events import BloodMoonEnded, BloodMoonStarted
 from sevendays_bot.domain.stats import HordeStats, PlayerRegistry
 from sevendays_bot.models import Position
 from sevendays_bot.storage.db import Database
-from sevendays_bot.telnet.events import ChatMessage, ServerStatus
+from sevendays_bot.telnet.events import ChatMessage, EntityType, ServerStatus
 from sevendays_bot.telnet.executor import is_zombie
 
 from .conftest import make_config, player
@@ -27,6 +27,23 @@ def horde_starts(day: int, *, apocalypse: bool) -> BloodMoonStarted:
     return BloodMoonStarted(
         horde_day=day, players_online=1, partial=False, is_apocalypse=apocalypse
     )
+
+
+# What `spawnentityat` (no args) prints. The indices are arbitrary on purpose: they are
+# whatever this server happens to use today, which is exactly why we never hardcode them.
+CATALOG = [
+    EntityType(index=48, name="animalStag"),
+    EntityType(index=61, name="zombieArlene"),
+    EntityType(index=124, name="zombieBurntRadiated"),
+    EntityType(index=131, name="zombieSkateboarderFeral"),
+    EntityType(index=203, name="vehicle4x4Truck"),
+    EntityType(index=210, name="traderJoel"),
+]
+
+
+async def teach_catalog(bus) -> None:
+    for entity in CATALOG:
+        await bus.publish(entity)
 
 
 @pytest.fixture
@@ -204,6 +221,7 @@ async def spawn_for(director, ticks: int = 4) -> None:
 
 async def test_zombies_are_spawned_at_every_saved_point(bus, db, build, collector):
     director, _ = build()
+    await teach_catalog(bus)
     await db.set_spawn_point(1, GATE, set_by="Albert")
     await db.set_spawn_point(2, BASE, set_by="Albert")
     await bus.publish(ServerStatus(players=2, zombies=0))
@@ -216,10 +234,26 @@ async def test_zombies_are_spawned_at_every_saved_point(bus, db, build, collecto
     assert {s.position for s in spawns} == {GATE, BASE}
 
 
-async def test_only_zombies_are_ever_spawned(bus, db, build, collector):
-    """La razón de que exista una lista blanca: un id de entidad obsoleto tras una actualización
-    del juego spawnearía un trader o un vehículo, no un zombi."""
+async def test_the_catalog_keeps_only_zombies(bus, db, build):
+    """`spawnentityat` recibe un NÚMERO. El índice 210 es `traderJoel` en este servidor y podría
+    ser otra cosa en el siguiente. Por eso el catálogo se pide al servidor y se filtra por
+    nombre: un trader o un vehículo no llegan siquiera a entrar en el sorteo."""
     director, _ = build()
+    await teach_catalog(bus)
+
+    assert set(director.catalog.values()) == {
+        "zombieArlene",
+        "zombieBurntRadiated",
+        "zombieSkateboarderFeral",
+    }
+    assert 210 not in director.catalog  # traderJoel
+    assert 203 not in director.catalog  # vehicle4x4Truck
+    assert 48 not in director.catalog  # animalStag
+
+
+async def test_only_zombies_are_ever_spawned(bus, db, build, collector):
+    director, _ = build()
+    await teach_catalog(bus)
     await db.set_spawn_point(1, GATE, set_by="Albert")
     await bus.publish(ServerStatus(players=1, zombies=0))
 
@@ -228,12 +262,45 @@ async def test_only_zombies_are_ever_spawned(bus, db, build, collector):
 
     assert collector.of(SpawnZombie)
     for spawn in collector.of(SpawnZombie):
-        assert is_zombie(spawn.entity)
+        assert is_zombie(spawn.name)
+        assert spawn.index in {61, 124, 131}
+
+
+async def test_nothing_is_spawned_without_a_catalog(bus, db, build, collector):
+    """Sin la lista del servidor no sabemos qué es cada índice. Inventarse un número podría
+    meter un trader en la base de alguien, así que no se invoca nada. Decisión D8."""
+    director, _ = build()
+    # Ojo: NO se llama a teach_catalog.
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await bus.publish(ServerStatus(players=1, zombies=0))
+
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await spawn_for(director)
+
+    assert not collector.of(SpawnZombie)
+    assert "lista de entidades" in " ".join(s.text for s in collector.of(Say))
+
+
+async def test_the_excluded_zombies_stay_out(bus, build):
+    """El screamer llama a más zombis, lo que pelea contra nuestro propio tope."""
+    director, _ = build(apocalypse_exclude=frozenset({"zombiescreamer"}))
+    await bus.publish(EntityType(index=90, name="zombieScreamer"))
+    await bus.publish(EntityType(index=61, name="zombieArlene"))
+
+    assert set(director.catalog.values()) == {"zombieArlene"}
+
+
+async def test_an_explicit_zombie_list_narrows_the_pool(bus, build):
+    director, _ = build(apocalypse_zombies=frozenset({"zombieburntradiated"}))
+    await teach_catalog(bus)
+
+    assert director.catalog == {124: "zombieBurntRadiated"}
 
 
 async def test_spawning_stops_at_the_cap(bus, db, build, collector):
     """El servidor ya está lleno: no metemos más."""
     director, _ = build(apocalypse_max_zombies=60)
+    await teach_catalog(bus)
     await db.set_spawn_point(1, GATE, set_by="Albert")
     await bus.publish(ServerStatus(players=1, zombies=60))
 
@@ -248,6 +315,7 @@ async def test_the_count_does_not_go_stale_between_status_lines(bus, db, build, 
     número reportado, spawnearíamos durante 30 segundos contra un dato viejo y nos pasaríamos
     del tope de largo. Por eso se cuenta también lo que llevamos invocado."""
     director, _ = build(apocalypse_max_zombies=10)
+    await teach_catalog(bus)
     await db.set_spawn_point(1, GATE, set_by="Albert")
     await bus.publish(ServerStatus(players=1, zombies=8))  # y no llega ninguno más
 
@@ -260,6 +328,7 @@ async def test_the_count_does_not_go_stale_between_status_lines(bus, db, build, 
 
 async def test_a_fresh_status_line_resets_the_estimate(bus, db, build):
     director, _ = build(apocalypse_max_zombies=60)
+    await teach_catalog(bus)
     await bus.publish(ServerStatus(players=1, zombies=20))
     director._spawned_since_report = 5
     assert director.estimated_zombies == 25
@@ -270,6 +339,7 @@ async def test_a_fresh_status_line_resets_the_estimate(bus, db, build):
 
 async def test_a_normal_horde_spawns_nothing(bus, db, build, collector):
     director, _ = build()
+    await teach_catalog(bus)
     await db.set_spawn_point(1, GATE, set_by="Albert")
     await bus.publish(ServerStatus(players=1, zombies=0))
 
@@ -283,6 +353,7 @@ async def test_spawning_stops_when_the_horde_ends(bus, db, build, collector):
     from datetime import UTC, datetime
 
     director, _ = build()
+    await teach_catalog(bus)
     await db.set_spawn_point(1, GATE, set_by="Albert")
     await bus.publish(ServerStatus(players=1, zombies=0))
     await bus.publish(horde_starts(21, apocalypse=True))
@@ -300,6 +371,7 @@ async def test_spawning_stops_when_the_horde_ends(bus, db, build, collector):
 
 async def test_an_apocalypse_without_spawn_points_says_so(bus, db, build, collector):
     director, _ = build()
+    await teach_catalog(bus)
     await bus.publish(horde_starts(21, apocalypse=True))
     await asyncio.sleep(0.05)
 

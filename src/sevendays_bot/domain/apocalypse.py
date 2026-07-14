@@ -13,9 +13,14 @@ and the estimate resets every time a fresh report lands. It can only ever *over*
 zombie killed between reports still counts), which errs towards spawning too few. That is the
 safe direction: too few zombies is a boring night, too many is an unplayable server.
 
-**What we spawn.** Class names from a fixed allowlist, never numeric entity ids — ids shift
-between game versions and a stale one would cheerfully spawn a trader or a vehicle. The
-executor independently refuses anything not starting with `zombie`, so this is belt and braces.
+**What we spawn.** `spawnentityat` takes a numeric *index*, not a class name — and those
+indices are just positions in a list that shifts between game versions and mod loadouts. A
+hardcoded number is how you spawn a trader into someone's base after an update.
+
+So we never hardcode one. At startup the bot asks the server for its own entity listing
+(`spawnentityat` with no arguments) and keeps only the indices whose name starts with `zombie`.
+The mapping is rebuilt on every boot, so it can't go stale. If the listing never arrives, the
+spawner refuses to run rather than guess — same rule as the teleport warmup (decision D8).
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ from ..commands import PrivateMessage, Say, SpawnZombie
 from ..config import Config
 from ..models import Position
 from ..storage.db import Database
-from ..telnet.events import ChatMessage, PlayerListEntry, ServerStatus
+from ..telnet.events import ChatMessage, EntityType, PlayerListEntry, ServerStatus
 from .events import ApocalypseSpawnPointSet, BloodMoonEnded, BloodMoonStarted
 from .stats import PlayerRegistry
 
@@ -53,6 +58,7 @@ class ApocalypseDirector:
         self._db = db
         self._registry = registry
 
+        self._catalog: dict[int, str] = {}
         self._reported_zombies: int | None = None
         self._spawned_since_report = 0
         self._spawn_task: asyncio.Task | None = None
@@ -61,11 +67,34 @@ class ApocalypseDirector:
     def register(self) -> None:
         self._bus.subscribe(ChatMessage, self.on_chat)
         self._bus.subscribe(ServerStatus, self.on_server_status)
+        self._bus.subscribe(EntityType, self.on_entity_type)
         if not self._cfg.apocalypse_enabled:
             log.info("Apocalipsis desactivado: no se spawnearán zombis extra.")
             return
         self._bus.subscribe(BloodMoonStarted, self.on_horde_started)
         self._bus.subscribe(BloodMoonEnded, self.on_horde_ended)
+
+    # ── the entity catalog ──────────────────────────────────────────────────
+
+    async def on_entity_type(self, entity: EntityType) -> None:
+        """Learn one line of the server's own entity listing.
+
+        Anything that isn't a zombie is dropped right here, so a numeric index for a trader or
+        a vehicle never even enters the pool we choose from.
+        """
+        if not entity.is_zombie:
+            return
+        if excluded := self._cfg.apocalypse_exclude:
+            if entity.name.casefold() in excluded:
+                return
+        if allowed := self._cfg.apocalypse_zombies:
+            if entity.name.casefold() not in allowed:
+                return
+        self._catalog[entity.index] = entity.name
+
+    @property
+    def catalog(self) -> dict[int, str]:
+        return dict(self._catalog)
 
     # ── zombie headcount ────────────────────────────────────────────────────
 
@@ -167,23 +196,39 @@ class ApocalypseDirector:
         if self._spawn_task is not None:
             return
 
+        if not self._catalog:
+            # We never learned which index is a zombie. Spawning by a guessed number could put
+            # a trader or a vehicle in the world, so we don't spawn at all. Decision D8.
+            log.error(
+                "APOCALIPSIS sin catálogo de entidades: no se invocará nada. "
+                "El servidor no respondió a `%s`, o el parser no reconoció su formato.",
+                self._cfg.apocalypse_catalog_command,
+            )
+            await self._announce(
+                "[APOCALIPSIS] No he podido leer la lista de entidades del servidor. "
+                "No se invocaran zombis extra esta noche."
+            )
+            return
+
         points = await self._db.get_spawn_points()
         if not points:
             log.warning("Horda de APOCALIPSIS sin puntos de spawn configurados.")
-            await self._bus.publish(
-                Say(
-                    text=(
-                        "[APOCALIPSIS] No hay puntos de spawn configurados. "
-                        "Usad !apocalipsis1 y !apocalipsis2 antes de la proxima."
-                    ),
-                    color=self._cfg.color_bloodmoon,
-                )
+            await self._announce(
+                "[APOCALIPSIS] No hay puntos de spawn configurados. "
+                "Usad !apocalipsis1 y !apocalipsis2 antes de la proxima."
             )
             return
 
         self._spawned_this_horde = 0
         self._spawn_task = asyncio.create_task(self._spawn_loop(list(points.values())))
-        log.info("APOCALIPSIS: spawner arrancado en %d puntos", len(points))
+        log.info(
+            "APOCALIPSIS: spawner arrancado en %d puntos, %d tipos de zombi disponibles",
+            len(points),
+            len(self._catalog),
+        )
+
+    async def _announce(self, text: str) -> None:
+        await self._bus.publish(Say(text=text, color=self._cfg.color_bloodmoon))
 
     async def on_horde_ended(self, _: BloodMoonEnded) -> None:
         await self.stop()
@@ -210,8 +255,11 @@ class ApocalypseDirector:
             while True:
                 if self.estimated_zombies < self._cfg.apocalypse_max_zombies:
                     for point in points:
+                        index, name = self._pick_zombie()
                         await self._bus.publish(
-                            SpawnZombie(position=point, entity=self._pick_zombie())
+                            SpawnZombie(
+                                position=self._jitter(point), index=index, name=name
+                            )
                         )
                         self._spawned_since_report += 1
                         self._spawned_this_horde += 1
@@ -227,8 +275,24 @@ class ApocalypseDirector:
         except Exception:  # noqa: BLE001 - a spawn failure must not take down the bot
             log.exception("El spawner del apocalipsis ha fallado")
 
-    def _pick_zombie(self) -> str:
-        return random.choice(self._cfg.apocalypse_zombies)
+    def _pick_zombie(self) -> tuple[int, str]:
+        return random.choice(list(self._catalog.items()))
+
+    def _jitter(self, point: Position) -> Position:
+        """Scatter the spawns a couple of blocks around the point.
+
+        Dropping every zombie on the exact same coordinate, once a second for six hours, piles
+        them into one square. The height is left alone — nudging Y is how you spawn them inside
+        the ground or on the roof.
+        """
+        radius = self._cfg.apocalypse_spawn_jitter
+        if radius <= 0:
+            return point
+        return Position(
+            x=point.x + random.uniform(-radius, radius),
+            y=point.y,
+            z=point.z + random.uniform(-radius, radius),
+        )
 
     async def _tell(self, entry: PlayerListEntry, text: str) -> None:
         await self._bus.publish(

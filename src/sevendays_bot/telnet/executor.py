@@ -106,18 +106,21 @@ class TelnetExecutor:
         )
 
     async def _on_spawn_zombie(self, command: SpawnZombie) -> None:
-        if not is_zombie(command.entity):
-            # Refuse rather than send. Anything that isn't a zombie is a bug upstream, and the
-            # consequence of guessing wrong is a trader or a vehicle materialising in the world.
+        if not is_zombie(command.name):
+            # Refuse rather than send. `spawnentityat` takes a bare number, so this name check
+            # is the ONLY thing standing between a bug upstream and a trader materialising in
+            # the middle of someone's base.
             log.error(
-                "Se ha intentado spawnear %r, que no es un zombi. Bloqueado.", command.entity
+                "Se ha intentado spawnear la entidad %d (%r), que no es un zombi. Bloqueado.",
+                command.index,
+                command.name,
             )
             return
 
         pos = command.position
         await self._write(
             self._cfg.apocalypse_spawn_command.format(
-                x=round(pos.x), y=round(pos.y), z=round(pos.z), entity=command.entity
+                entity=command.index, x=round(pos.x), y=round(pos.y), z=round(pos.z)
             )
         )
 

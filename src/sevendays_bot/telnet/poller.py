@@ -32,10 +32,15 @@ class Poller:
 
     async def run(self) -> None:
         await self._client.ready.wait()
-        # Once, at startup: the server version (helps diagnose a parser mismatch) and the game
-        # prefs the blood moon prediction depends on.
+        # Once, at startup: the server version (helps diagnose a parser mismatch), the game
+        # prefs the blood moon prediction depends on, and the entity listing.
         await self._client.send("version")
         await self._client.send("gg")
+        if self._cfg.apocalypse_enabled:
+            # Prints `<index> <className>` for every entity the server knows about. The
+            # apocalypse spawner picks its zombies from this, because the indices it needs are
+            # not stable across versions and must never be hardcoded.
+            await self._client.send(self._cfg.apocalypse_catalog_command)
 
         await asyncio.gather(
             self._loop("gt", self._cfg.poll_interval),

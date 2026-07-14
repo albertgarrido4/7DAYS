@@ -6,7 +6,8 @@ from __future__ import annotations
 import pytest
 
 from sevendays_bot.bus import EventBus
-from sevendays_bot.commands import PrivateMessage, Say
+from sevendays_bot.commands import PrivateMessage, Say, SpawnZombie
+from sevendays_bot.models import Position
 from sevendays_bot.telnet.executor import SAY_MAX_LENGTH, colourise, sanitise_say
 
 from .conftest import make_config
@@ -107,3 +108,25 @@ def test_long_messages_are_truncated():
 
 def test_normal_text_is_left_alone():
     assert sanitise_say("[BLOOD MOON] Faltan 2 dias") == "[BLOOD MOON] Faltan 2 dias"
+
+
+# ── spawns ──────────────────────────────────────────────────────────────────
+
+
+async def test_spawn_sends_the_index_first(executor):
+    """`spawnentityat <entityidx> <x> <y> <z>` — el índice va DELANTE de las coordenadas."""
+    bus, client = executor()
+    await bus.publish(
+        SpawnZombie(position=Position(-50.4, 41.2, 75.9), index=124, name="zombieBurntRadiated")
+    )
+    assert client.sent == ["spawnentityat 124 -50 41 76"]
+
+
+async def test_a_non_zombie_is_never_sent(executor):
+    """El comando recibe un número, así que el nombre es lo ÚNICO que separa un zombi de un
+    trader apareciendo en la base de alguien. Si no dice zombie, no sale del bot."""
+    bus, client = executor()
+    await bus.publish(
+        SpawnZombie(position=Position(0, 0, 0), index=210, name="traderJoel")
+    )
+    assert client.sent == []

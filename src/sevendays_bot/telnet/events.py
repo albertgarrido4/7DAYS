@@ -79,6 +79,24 @@ class GamePref:
 
 
 @dataclass(frozen=True, slots=True)
+class EntityType:
+    """One line of the entity listing that `spawnentityat` prints when given no arguments.
+
+    `spawnentityat` takes a numeric INDEX, not a class name — and those indices are not stable
+    across game versions or mod changes. Hardcoding one is how you end up spawning a trader
+    into someone's base after an update. So we ask the server for the mapping at startup and
+    keep only the indices whose *name* says zombie.
+    """
+
+    index: int
+    name: str
+
+    @property
+    def is_zombie(self) -> bool:
+        return self.name.lower().startswith("zombie")
+
+
+@dataclass(frozen=True, slots=True)
 class PlayerJoined:
     name: str
 

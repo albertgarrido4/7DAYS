@@ -12,6 +12,7 @@ import pytest
 from sevendays_bot.models import Position
 from sevendays_bot.telnet.events import (
     ChatMessage,
+    EntityType,
     GamePref,
     GameTime,
     PlayerDied,
@@ -113,6 +114,28 @@ def test_player_list_total():
 
 def test_game_pref():
     assert parse_line("GamePref.BloodMoonFrequency = 7") == GamePref("BloodMoonFrequency", "7")
+
+
+# ── listado de entidades (`spawnentityat` sin argumentos) ───────────────────
+
+
+def test_entity_type_listing():
+    event = parse_line("124 zombieBurntRadiated")
+    assert event == EntityType(index=124, name="zombieBurntRadiated")
+    assert event.is_zombie
+
+
+def test_entity_type_knows_what_is_not_a_zombie():
+    """De esto depende que no invoquemos un trader: el índice es un número sin significado,
+    y lo único que lo distingue es el nombre."""
+    assert not parse_line("210 traderJoel").is_zombie
+    assert not parse_line("203 vehicle4x4Truck").is_zombie
+    assert not parse_line("48 animalStag").is_zombie
+
+
+def test_an_lp_line_is_not_mistaken_for_an_entity_type():
+    """Las dos empiezan por un número. La de `lp` tiene que ganar."""
+    assert isinstance(parse_line(LP_LINE), PlayerListEntry)
 
 
 @pytest.mark.parametrize(

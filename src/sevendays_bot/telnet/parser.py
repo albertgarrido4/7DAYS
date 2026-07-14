@@ -18,6 +18,7 @@ import re
 from ..models import Position
 from .events import (
     ChatMessage,
+    EntityType,
     GamePref,
     GameTime,
     PlayerDied,
@@ -30,6 +31,7 @@ from .events import (
 
 Event = (
     ChatMessage
+    | EntityType
     | GamePref
     | GameTime
     | PlayerDied
@@ -79,6 +81,12 @@ CHAT_RE = re.compile(
 
 # UNVERIFIED. Corroboration only — never drives a state transition. See decision D2.
 STATUS_RE = re.compile(r"\bPly:\s*(\d+).*?\bZom:\s*(\d+)")
+
+# `spawnentityat` with no arguments prints the known entity classes, one per line:
+#   `123 zombieSkateboarderFeral`
+# UNVERIFIED separator (space? dot? colon?), so accept the common shapes. A false positive is
+# harmless: the catalog throws away anything whose name doesn't start with `zombie`.
+ENTITY_TYPE_RE = re.compile(r"^(\d+)[.:)\s]\s*([A-Za-z][A-Za-z0-9_]*)\s*$")
 
 
 def strip_prefix(line: str) -> str:
@@ -153,6 +161,10 @@ def parse_line(line: str) -> Event | None:
 
         if m := PLAYER_TOTAL_RE.match(body):
             return PlayerListEnd(total=int(m.group(1)))
+
+        # Must come AFTER the `lp` checks: those lines also start with a digit.
+        if body[:1].isdigit() and (m := ENTITY_TYPE_RE.match(body)):
+            return EntityType(index=int(m.group(1)), name=m.group(2))
 
         if m := GAME_PREF_RE.match(body):
             return GamePref(name=m.group(1), value=m.group(2).strip())
