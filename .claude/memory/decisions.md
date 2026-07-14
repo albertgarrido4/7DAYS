@@ -120,6 +120,53 @@ cálculo de la hora, un cambio de zona horaria, un `datetime.now()` naive). El c
 
 ---
 
+## D11 — La ayuda del servidor no es la verdad. La verdad es lo que responde el servidor
+
+**Fecha:** 2026-07-14
+
+`help spawnentityat` dice:
+
+```
+spawnentityat <entityidx> <x> <y> <z>
+```
+
+**Miente.** Quiere el **nombre de clase**, no el índice. Mandarle el número devuelve:
+
+```
+entity class name '96' unknown or not allowed to be instantiated
+```
+
+Costó una horda entera de depuración, y todo el diseño previo (catálogo de índices, filtro por
+nombre para no invocar un trader) se construyó sobre una premisa falsa que venía **de la propia
+documentación del servidor**.
+
+El catálogo sigue haciendo falta —de ahí salen los nombres válidos— pero la lección es la regla
+del proyecto llevada un paso más allá: no basta con no inventarse los formatos. **Tampoco te
+fíes de lo que el servidor dice de sí mismo. Fíate de lo que hace.**
+
+---
+
+## D12 — Un comando rechazado no puede desaparecer en silencio
+
+**Fecha:** 2026-07-14
+
+El bot dispara comandos al socket y **no espera respuesta**: este protocolo no correlaciona
+petición y respuesta. Durante un tiempo eso significó que un comando rechazado producía
+*exactamente nada*. Ni error, ni aviso, ni pista.
+
+El apocalipsis se pasó una horda entera anunciando "120 zombis invocados" mientras el servidor
+los tiraba a la basura uno a uno. El log decía que todo iba bien.
+
+`telnet/client.py` reconoce ahora las quejas de la consola (`COMMAND_ERROR_MARKERS`), las loguea
+a WARNING y publica un `CommandRejected`. Que además sirve para algo: el spawner del apocalipsis
+lo usa para **sacar del sorteo** las clases de zombi que el servidor se niega a instanciar; si no,
+las volvería a elegir cada segundo durante seis horas.
+
+**Al añadir un comando nuevo, comprueba que su mensaje de error cae en esa lista de marcadores.**
+Un fallo silencioso cuesta una noche entera.
+
+---
+
 ## D10 — Los comandos salientes viajan por el bus, no por llamada directa
 
 **Fecha:** 2026-07-13
