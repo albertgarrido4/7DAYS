@@ -137,10 +137,6 @@ class PlayerStatsTracker:
         ranked = [p for p in self._players.values() if p.deaths > 0]
         return sorted(ranked, key=lambda p: -p.deaths)[:limit]
 
-    def top_by_level(self, limit: int = 3) -> list[PlayerStats]:
-        ranked = [p for p in self._players.values() if p.level]
-        return sorted(ranked, key=lambda p: -(p.level or 0))[:limit]
-
     def best_ratio(self, min_kills: int = 50) -> PlayerStats | None:
         """Best zombies-per-death. Needs a minimum of kills, or someone with 3 kills and no
         deaths would top the table forever."""

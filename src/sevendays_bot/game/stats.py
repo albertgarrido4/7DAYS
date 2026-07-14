@@ -66,7 +66,6 @@ class StatsAnnouncer:
         self._builders: dict[str, Callable[[], str | None]] = {
             "top_kills": self._top_kills,
             "top_deaths": self._top_deaths,
-            "top_level": self._top_level,
             "current_life": self._current_life,
             "survival_record": self._survival_record,
             "best_ratio": self._best_ratio,
@@ -162,12 +161,6 @@ class StatsAnnouncer:
         if not top:
             return None
         return "[STATS] TOP MUERTES: " + _podium([(p.name, number(p.deaths)) for p in top])
-
-    def _top_level(self) -> str | None:
-        top = self._tracker.top_by_level(3)
-        if not top:
-            return None
-        return "[STATS] TOP NIVEL: " + _podium([(p.name, str(p.level)) for p in top])
 
     def _current_life(self) -> str | None:
         best = self._tracker.longest_current_life()
