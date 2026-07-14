@@ -234,7 +234,9 @@ class Config:
             # fired at t=0 can land before the player can see it.
             welcome_delay=_float("WELCOME_DELAY", 5.0),
             stats_enabled=_bool("STATS_ENABLED", True),
-            stats_interval=_int("STATS_INTERVAL", 1800),
+            # 10 min. Con 6 estadísticas en la rotación, la rueda completa da la vuelta en una
+            # hora: suficiente para que no canse.
+            stats_interval=_int("STATS_INTERVAL", 600),
             # Stats live in memory; the `lp` poll runs every 3s and committing a row per player
             # per poll would fsync the disk for nothing.
             stats_flush_interval=_int("STATS_FLUSH_INTERVAL", 60),
