@@ -35,10 +35,10 @@ WELCOME_MESSAGES: tuple[str, ...] = (
 
     "Ya era hora, {name}. Hay piedra que picar.",
     "{name} aparece entre los escombros. Bienvenido.",
-    "Bienvenido {name}. No mueras el primer día, queda feo.",
+    "Bienvenido {name}. No mueras el primero, queda feo.",
     "{name} se ha conectado. La Blood Moon no espera a nadie.",
     "Un placer verte de nuevo, {name}. O eso creo.",
-    "{name} entra en la zona. Que empiece el saqueo.",
+    "{name} entra en la zona. Que empiece la matanza.",
     "Bienvenido {name}. Usa !sethome antes de que sea tarde.",
     "{name} ha vuelto. Los zombis le echaban de menos.",
 )
