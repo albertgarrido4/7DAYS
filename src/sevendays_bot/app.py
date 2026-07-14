@@ -9,9 +9,11 @@ from .bot.publisher import DiscordPublisher
 from .bus import EventBus
 from .config import Config
 from .domain.bloodmoon import BloodMoonTracker
+from .domain.players import PlayerStatsTracker
 from .domain.restart import RestartAnnouncer
 from .domain.teleport import TeleportManager
 from .game.chat import GameChatAnnouncer
+from .game.stats import StatsAnnouncer
 from .game.welcome import WelcomeAnnouncer
 from .storage.db import Database
 from .telnet.client import TelnetClient
@@ -60,6 +62,10 @@ async def main() -> None:
     )
     teleports.register()
 
+    player_stats = PlayerStatsTracker(bus, cfg, db, registry=tracker.registry)
+    await player_stats.load()
+    player_stats.register()
+
     restarts = RestartAnnouncer(bus, cfg)
 
     # ── outputs ─────────────────────────────────────────────────────────────
@@ -68,6 +74,9 @@ async def main() -> None:
 
     welcome = WelcomeAnnouncer(bus, cfg)
     welcome.register()
+
+    stats_announcer = StatsAnnouncer(bus, cfg, player_stats, registry=tracker.registry)
+    stats_announcer.register()
 
     publisher = DiscordPublisher(cfg, bus, db)
     publisher.register()
@@ -78,10 +87,17 @@ async def main() -> None:
     executor.register()
     poller = Poller(telnet, cfg)
 
+    async def flush_stats_forever() -> None:
+        while True:
+            await asyncio.sleep(cfg.stats_flush_interval)
+            await player_stats.flush()
+
     tasks = [
         asyncio.create_task(telnet.run(), name="telnet"),
         asyncio.create_task(poller.run(), name="poller"),
         asyncio.create_task(restarts.run(), name="restarts"),
+        asyncio.create_task(stats_announcer.run(), name="stats"),
+        asyncio.create_task(flush_stats_forever(), name="stats-flush"),
         asyncio.create_task(publisher.run(), name="discord"),
     ]
 
@@ -97,5 +113,7 @@ async def main() -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # Don't lose up to a minute of survival time and kill counts on a clean shutdown.
+        await player_stats.flush()
         await publisher.close()
         await db.close()

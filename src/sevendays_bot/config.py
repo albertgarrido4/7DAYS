@@ -116,6 +116,11 @@ class Config:
     game_chat_enabled: bool
     welcome_enabled: bool
     welcome_delay: float
+
+    stats_enabled: bool
+    stats_interval: int
+    stats_flush_interval: int
+    stats_milestone_step: int
     color_info: str
     color_bloodmoon: str
     private_messages_enabled: bool
@@ -184,6 +189,12 @@ class Config:
             # The client's chat isn't ready the instant the server logs the join; a greeting
             # fired at t=0 can land before the player can see it.
             welcome_delay=_float("WELCOME_DELAY", 5.0),
+            stats_enabled=_bool("STATS_ENABLED", True),
+            stats_interval=_int("STATS_INTERVAL", 1800),
+            # Stats live in memory; the `lp` poll runs every 3s and committing a row per player
+            # per poll would fsync the disk for nothing.
+            stats_flush_interval=_int("STATS_FLUSH_INTERVAL", 60),
+            stats_milestone_step=_int("STATS_MILESTONE_STEP", 1000),
             color_info=_hex_colour("COLOR_INFO", "00FF00"),
             color_bloodmoon=_hex_colour("COLOR_BLOODMOON", "FF0000"),
             private_messages_enabled=_bool("PRIVATE_MESSAGES_ENABLED", True),

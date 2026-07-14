@@ -8,12 +8,13 @@ re-deriving anything.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 import aiosqlite
 
 from ..domain.stats import HordeReport
-from ..models import Position
+from ..models import PlayerStats, Position
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,27 @@ CREATE TABLE IF NOT EXISTS homes (
     player_name TEXT NOT NULL,
     x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
     updated_at  TEXT NOT NULL
+);
+
+-- All-time player stats.
+--
+-- `lp` only lists players who are ONLINE, so an all-time ranking cannot be built from it
+-- alone — anyone not connected right now would silently vanish from the leaderboard. This
+-- table is the memory of everyone we've ever seen.
+--
+-- `alive_seconds` / `longest_alive_seconds` are DERIVED: the telnet has no notion of time
+-- alive. We accumulate playtime since the last death, and freeze the record when they die.
+CREATE TABLE IF NOT EXISTS player_stats (
+    player_key            TEXT PRIMARY KEY,
+    player_name           TEXT    NOT NULL,
+    zombie_kills          INTEGER NOT NULL DEFAULT 0,
+    player_kills          INTEGER NOT NULL DEFAULT 0,
+    deaths                INTEGER NOT NULL DEFAULT 0,
+    level                 INTEGER,
+    alive_seconds         REAL    NOT NULL DEFAULT 0,
+    longest_alive_seconds REAL    NOT NULL DEFAULT 0,
+    last_milestone        INTEGER NOT NULL DEFAULT 0,
+    updated_at            TEXT    NOT NULL
 );
 
 -- Last death position, for !back. Persisted too, so a bot restart doesn't lose it.
@@ -128,6 +150,59 @@ class Database:
         )
         row = await cursor.fetchone()
         return Position(x=row[0], y=row[1], z=row[2]) if row else None
+
+    # ── all-time player stats ───────────────────────────────────────────────
+
+    async def load_player_stats(self) -> list[PlayerStats]:
+        cursor = await self._conn.execute(
+            "SELECT player_key, player_name, zombie_kills, player_kills, deaths, level,"
+            "       alive_seconds, longest_alive_seconds, last_milestone"
+            "  FROM player_stats"
+        )
+        return [
+            PlayerStats(
+                key=row[0],
+                name=row[1],
+                zombie_kills=row[2],
+                player_kills=row[3],
+                deaths=row[4],
+                level=row[5],
+                alive_seconds=row[6],
+                longest_alive_seconds=row[7],
+                last_milestone=row[8],
+            )
+            for row in await cursor.fetchall()
+        ]
+
+    async def save_player_stats(self, players: Sequence[PlayerStats]) -> None:
+        if not players:
+            return
+        await self._conn.executemany(
+            """
+            INSERT INTO player_stats (
+                player_key, player_name, zombie_kills, player_kills, deaths, level,
+                alive_seconds, longest_alive_seconds, last_milestone, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            ON CONFLICT(player_key) DO UPDATE SET
+                player_name           = excluded.player_name,
+                zombie_kills          = excluded.zombie_kills,
+                player_kills          = excluded.player_kills,
+                deaths                = excluded.deaths,
+                level                 = excluded.level,
+                alive_seconds         = excluded.alive_seconds,
+                longest_alive_seconds = excluded.longest_alive_seconds,
+                last_milestone        = excluded.last_milestone,
+                updated_at            = excluded.updated_at
+            """,
+            [
+                (
+                    p.key, p.name, p.zombie_kills, p.player_kills, p.deaths, p.level,
+                    p.alive_seconds, p.longest_alive_seconds, p.last_milestone,
+                )
+                for p in players
+            ],
+        )
+        await self._conn.commit()
 
     # ── history ─────────────────────────────────────────────────────────────
 

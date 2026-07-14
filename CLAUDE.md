@@ -5,10 +5,12 @@ parsea el stream de logs y actúa sobre dos salidas: **Discord** y el **chat del
 
 | | Discord | Chat del juego |
 |---|---|---|
-| Avisos de Blood Moon (faltan N días → esta noche → 1 hora → ¡empezó!) | ✅ embed | ✅ texto |
+| Avisos de Blood Moon (faltan N días → esta noche → 1 hora → ¡empezó!) | ✅ embed | ✅ texto (rojo) |
 | Informe post-horda con ranking de kills | ✅ embed completo | ✅ podio (top 3) |
 | Aviso de reinicio diario (09:00, hora real) | ✅ embed | ✅ texto |
-| `!sethome` / `!home` / `!back` | — | ✅ |
+| Estadísticas rotativas cada 30 min + hitos de kills | — | ✅ |
+| Bienvenida aleatoria al entrar | — | ✅ |
+| `!sethome` / `!home` / `!back` | — | ✅ privado, con countdown |
 
 El bot **avisa** del reinicio pero **no lo ejecuta** (decisión D9).
 
@@ -18,7 +20,7 @@ El bot **avisa** del reinicio pero **no lo ejecuta** (decisión D9).
 - SQLite vía `aiosqlite`: hordas, casas (`!sethome`) y posiciones de muerte (`!back`)
 - Config 100% por variables de entorno (`.env`), sin credenciales en el repo
 
-## Las tres cosas que el telnet NO te da
+## Las cuatro cosas que el telnet NO te da
 
 Casi todo el diseño sale de aquí. **Si no lo tienes presente, romperás algo en silencio.**
 
@@ -27,9 +29,14 @@ Casi todo el diseño sale de aquí. **Si no lo tienes presente, romperás algo e
 | Evento de "zombi matado" | Delta del contador `zombies=N` de `lp` entre las 22:00 y las 04:00 |
 | Coordenadas al morir (`GMSG: Player 'X' died` solo trae el nombre) | Última posición vista en `lp` antes de la muerte |
 | Evento de daño | Caída de `health=N` en `lp` entre el inicio y el fin del warmup |
+| Tiempo con vida | Se acumula: cada `lp` suma el tiempo transcurrido; morir lo resetea |
 
-Por eso `PLAYER_POLL_INTERVAL` está en **3 segundos**: las tres cosas dependen de la frescura
-de `lp`. Subirlo las degrada a la vez.
+Por eso `PLAYER_POLL_INTERVAL` está en **3 segundos**: todo depende de la frescura de `lp`.
+Subirlo las degrada a la vez.
+
+Y una más, que no es de parseo pero muerde igual: **`lp` solo lista a los jugadores ONLINE.**
+Cualquier ranking histórico tiene que salir de `player_stats` (SQLite), no de `lp`, o quien no
+esté conectado en ese momento desaparece de la tabla.
 
 ## Arquitectura
 

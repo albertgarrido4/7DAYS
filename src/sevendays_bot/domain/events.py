@@ -46,6 +46,14 @@ class BloodMoonEnded:
 
 
 @dataclass(frozen=True, slots=True)
+class KillMilestone:
+    """A player has just crossed a round number of zombie kills."""
+
+    name: str
+    kills: int
+
+
+@dataclass(frozen=True, slots=True)
 class ServerRestartWarning:
     """The daily restart is coming. Real-world clock, not game time."""
 
