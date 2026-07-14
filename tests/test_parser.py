@@ -120,17 +120,30 @@ def test_game_pref():
 
 
 def test_entity_type_listing():
-    event = parse_line("124 zombieBurntRadiated")
-    assert event == EntityType(index=124, name="zombieBurntRadiated")
+    """Formato real del servidor: `131 - zombieWightRadiated`."""
+    event = parse_line("131 - zombieWightRadiated")
+    assert event == EntityType(index=131, name="zombieWightRadiated")
     assert event.is_zombie
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "131 - zombieWightRadiated",  # el formato real
+        "131 zombieWightRadiated",  # por si otra versión lo escribe distinto
+        "131. zombieWightRadiated",
+    ],
+)
+def test_entity_type_tolerates_other_separators(line):
+    assert parse_line(line) == EntityType(index=131, name="zombieWightRadiated")
 
 
 def test_entity_type_knows_what_is_not_a_zombie():
     """De esto depende que no invoquemos un trader: el índice es un número sin significado,
     y lo único que lo distingue es el nombre."""
-    assert not parse_line("210 traderJoel").is_zombie
-    assert not parse_line("203 vehicle4x4Truck").is_zombie
-    assert not parse_line("48 animalStag").is_zombie
+    assert not parse_line("210 - traderJoel").is_zombie
+    assert not parse_line("203 - vehicle4x4Truck").is_zombie
+    assert not parse_line("48 - animalStag").is_zombie
 
 
 def test_an_lp_line_is_not_mistaken_for_an_entity_type():

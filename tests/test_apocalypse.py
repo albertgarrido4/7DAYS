@@ -29,13 +29,14 @@ def horde_starts(day: int, *, apocalypse: bool) -> BloodMoonStarted:
     )
 
 
-# What `spawnentityat` (no args) prints. The indices are arbitrary on purpose: they are
-# whatever this server happens to use today, which is exactly why we never hardcode them.
+# What `spawnentityat` (no args) prints, in the real server's format (`131 - zombieWight...`).
+# On that server indices 1..145 happen to be the zombies — which is EXACTLY the kind of fact we
+# refuse to encode. Ranges shift with a game update or a new mod; names don't.
 CATALOG = [
-    EntityType(index=48, name="animalStag"),
     EntityType(index=61, name="zombieArlene"),
     EntityType(index=124, name="zombieBurntRadiated"),
-    EntityType(index=131, name="zombieSkateboarderFeral"),
+    EntityType(index=131, name="zombieWightRadiated"),
+    EntityType(index=148, name="animalStag"),
     EntityType(index=203, name="vehicle4x4Truck"),
     EntityType(index=210, name="traderJoel"),
 ]
@@ -244,11 +245,11 @@ async def test_the_catalog_keeps_only_zombies(bus, db, build):
     assert set(director.catalog.values()) == {
         "zombieArlene",
         "zombieBurntRadiated",
-        "zombieSkateboarderFeral",
+        "zombieWightRadiated",
     }
     assert 210 not in director.catalog  # traderJoel
     assert 203 not in director.catalog  # vehicle4x4Truck
-    assert 48 not in director.catalog  # animalStag
+    assert 148 not in director.catalog  # animalStag
 
 
 async def test_only_zombies_are_ever_spawned(bus, db, build, collector):

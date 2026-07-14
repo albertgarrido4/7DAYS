@@ -83,10 +83,11 @@ CHAT_RE = re.compile(
 STATUS_RE = re.compile(r"\bPly:\s*(\d+).*?\bZom:\s*(\d+)")
 
 # `spawnentityat` with no arguments prints the known entity classes, one per line:
-#   `123 zombieSkateboarderFeral`
-# UNVERIFIED separator (space? dot? colon?), so accept the common shapes. A false positive is
-# harmless: the catalog throws away anything whose name doesn't start with `zombie`.
-ENTITY_TYPE_RE = re.compile(r"^(\d+)[.:)\s]\s*([A-Za-z][A-Za-z0-9_]*)\s*$")
+#   `131 - zombieWightRadiated`
+# The separator is a dash on this server; the dot/colon variants are tolerated in case another
+# version formats it differently. A false positive is harmless — the catalog throws away
+# anything whose name doesn't start with `zombie`.
+ENTITY_TYPE_RE = re.compile(r"^(\d+)\s*[-.:)]?\s*([A-Za-z][A-Za-z0-9_]*)\s*$")
 
 
 def strip_prefix(line: str) -> str:

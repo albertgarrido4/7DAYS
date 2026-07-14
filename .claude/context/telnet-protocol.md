@@ -69,25 +69,32 @@ Todos los comandos se envían terminados en `\r\n`.
 | `say "<msg>"` | | Mandar mensaje al chat global | ✅ `VERIFIED` |
 | `sayplayer <playername\|entityid> <msg>` | | Mensaje **privado** a un jugador | ✅ `VERIFIED` |
 | `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ✅ `VERIFIED` |
-| `spawnentityat <idx> <x> <y> <z>` | | Invocar una entidad en un punto | ⚠️ `UNVERIFIED` |
-| `spawnentityat` (sin args) | | Lista `<índice> <nombre>` de todas las entidades | ⚠️ `UNVERIFIED` |
+| `spawnentityat <idx> <x> <y> <z>` | | Invocar una entidad en un punto | ✅ `VERIFIED` |
+| `spawnentityat` (sin args) | | Lista `<índice> - <nombre>` de todas las entidades | ✅ `VERIFIED` |
 
 ### `spawnentityat` y por qué no hay índices en el código
 
-El comando recibe un **índice numérico**, no un nombre de clase. Y ese índice es sencillamente
-la posición en una lista que **cambia entre versiones y según los mods cargados**. El 124 que
-hoy es `zombieBurntRadiated` puede ser `traderJoel` tras una actualización.
+El comando recibe un **índice numérico**, no un nombre de clase, y va **delante** de las
+coordenadas. Ese índice es sencillamente la posición en una lista que **cambia entre versiones
+y según los mods cargados**. El 124 que hoy es `zombieBurntRadiated` puede ser `traderJoel` tras
+una actualización.
 
 Por eso **no hay ni un solo índice grabado en el código**. Al arrancar, el bot ejecuta
-`spawnentityat` sin argumentos, parsea el listado que devuelve el servidor y se queda con los
-índices cuyo **nombre** empieza por `zombie`. El mapeo se reconstruye en cada arranque.
+`spawnentityat` sin argumentos, parsea el listado y se queda con los índices cuyo **nombre**
+empieza por `zombie`. El mapeo se reconstruye en cada arranque.
+
+Formato real (V 3.0.0):
+
+```
+131 - zombieWightRadiated
+```
+
+En este servidor los índices **1–145 son zombis** y de ahí en adelante animales, traders y
+vehículos. **No codifiques ese rango en ninguna parte**: es justo el dato que se rompe con una
+actualización o un mod nuevo. Los nombres no.
 
 Si el listado no llega o el parser no lo reconoce, **el apocalipsis no invoca nada** (decisión
 D8): antes una noche aburrida que un trader apareciendo en la base de alguien.
-
-`ENTITY_TYPE_RE` acepta varios separadores (`124 nombre`, `124. nombre`, `124: nombre`) porque
-el formato exacto está sin verificar. Un falso positivo es inofensivo: el catálogo tira todo lo
-que no se llame `zombie*`.
 
 ### `sayplayer` y los colores
 
