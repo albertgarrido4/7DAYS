@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 # Edita libremente. `{name}` se sustituye por el nombre del jugador.
 WELCOME_MESSAGES: tuple[str, ...] = (
     "{name} ha llegado al apocalipsis. Que dure.",
-    "Bienvenido {name}. Recuerda: los zombis corren de noche.",
+    "Bienvenido {name}. Recuerda: los zombis corren como negros.",
     "{name} se une a la partida. Un superviviente más para la horda.",
     "Atención: {name} acaba de entrar. Escondan la comida.",
     "Bienvenido {name}. Escribe !tp para ver los comandos disponibles.",

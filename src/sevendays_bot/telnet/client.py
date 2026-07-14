@@ -31,6 +31,20 @@ LOGIN_TIMEOUT = 20.0
 INITIAL_BACKOFF = 2.0
 MAX_BACKOFF = 60.0
 
+# Shapes a 7DTD console complaint takes when it doesn't like a command. Deliberately narrow:
+# the log stream is full of routine WRN/ERR noise from the game engine that has nothing to do
+# with us, and drowning the real signal would defeat the purpose.
+COMMAND_ERROR_MARKERS = (
+    "usage:",
+    "unknown command",
+    "command not found",
+    "invalid argument",
+    "wrong number of arguments",
+    "could not find",
+    "unable to parse",
+    "executing command",  # 7DTD prefixes command exceptions with this
+)
+
 
 class TelnetAuthError(RuntimeError):
     """Wrong telnet password. Retrying won't help, so we don't."""
@@ -161,5 +175,23 @@ class TelnetClient:
         event = parse_line(line)
         if event is None:
             self.unparsed_lines += 1
+            self._surface_command_error(line)
             return
         await self._bus.publish(event)
+
+    def _surface_command_error(self, line: str) -> None:
+        """Shout when the server rejects one of our commands.
+
+        The bot fires commands into the socket and never waits for a reply — there's no
+        request/response correlation in this protocol. Which meant that for a while, a command
+        the server flat-out refused produced exactly nothing: no error, no warning, no clue.
+        The apocalypse spent a whole horde "spawning" 120 zombies that the server was quietly
+        throwing away.
+
+        So: any line that looks like a console complaint gets logged at WARNING. It's a
+        heuristic on a stream we don't control, so it can misfire — but a false warning costs a
+        log line, and a missed one costs a night.
+        """
+        lowered = line.lower()
+        if any(marker in lowered for marker in COMMAND_ERROR_MARKERS):
+            log.warning("El servidor rechazó un comando: %s", line.strip())

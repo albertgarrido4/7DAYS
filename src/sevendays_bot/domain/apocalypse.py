@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 # `!apocalipsis1` → slot 1. `!apocalipsis` on its own reports where the points are.
 COMMAND_PREFIX = "!apocalipsis"
 STATUS_COMMAND = "!apocalipsis"
+TEST_COMMAND = "!apocalipsistest"
 
 
 class ApocalypseDirector:
@@ -175,6 +176,10 @@ class ApocalypseDirector:
             await self._report_points(entry)
             return
 
+        if text == TEST_COMMAND:
+            await self._spawn_one_now(entry)
+            return
+
         suffix = text[len(COMMAND_PREFIX):]
         if not suffix.isdigit():
             await self._tell(entry, "Usa !apocalipsis1 o !apocalipsis2.")
@@ -245,6 +250,26 @@ class ApocalypseDirector:
                 "AVISO: el tope no deja margen sobre lo que el servidor ya mantiene. "
                 "No se invocara ni un zombi extra.",
             )
+
+    async def _spawn_one_now(self, entry: PlayerListEntry) -> None:
+        """`!apocalipsistest` — one zombie, right here, right now.
+
+        Waiting for a horde to find out the spawn command doesn't work is a terrible feedback
+        loop. This closes it: type the command, look at your feet.
+        """
+        if not self._catalog:
+            await self._tell(entry, "Sin catalogo de entidades: no puedo invocar nada.")
+            return
+        if entry.position is None:
+            await self._tell(entry, "No puedo leer tu posicion ahora mismo.")
+            return
+
+        index, name = self._pick_zombie()
+        await self._tell(entry, f"Invocando {name} (indice {index}) en tu posicion...")
+        log.info("PRUEBA: invocando %s (%d) en %s", name, index, entry.position)
+        await self._bus.publish(
+            SpawnZombie(position=entry.position, index=index, name=name)
+        )
 
     def _is_admin(self, entry: PlayerListEntry) -> bool:
         """Empty allowlist = anybody can move the spawn points.

@@ -313,6 +313,32 @@ async def test_headroom_above_the_servers_own_limit_does_spawn(bus, db, build, c
     assert collector.of(SpawnZombie)
 
 
+async def test_the_test_command_spawns_one_zombie_at_your_feet(bus, build, collector):
+    """Esperar a una horda para descubrir que el comando de spawn no funciona es un ciclo de
+    prueba horrible. `!apocalipsistest` lo cierra: lo escribes y miras al suelo."""
+    _, registry = build()
+    await teach_catalog(bus)
+    albert = player("Albert", pos=GATE)
+    registry.update(albert)
+
+    await chat(bus, "!apocalipsistest", entry=albert)
+
+    [spawn] = collector.of(SpawnZombie)
+    assert spawn.position == GATE
+    assert is_zombie(spawn.name)
+
+
+async def test_the_test_command_without_a_catalog_says_so(bus, build, collector):
+    _, registry = build()
+    albert = player("Albert", pos=GATE)
+    registry.update(albert)
+
+    await chat(bus, "!apocalipsistest", entry=albert)
+
+    assert not collector.of(SpawnZombie)
+    assert "Sin catalogo" in collector.of(PrivateMessage)[0].text
+
+
 async def test_the_excluded_zombies_stay_out(bus, build):
     """El screamer llama a más zombis, lo que pelea contra nuestro propio tope."""
     director, _ = build(apocalypse_exclude=frozenset({"zombiescreamer"}))
