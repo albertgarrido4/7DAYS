@@ -30,6 +30,8 @@ def client():
         "Unknown command 'spawnentityat'",
         "Invalid argument: -2052",
         "Could not find entity with index 999",
+        # El que nos costó una horda entera.
+        "entity class name '96' unknown or not allowed to be instantiated",
     ],
 )
 async def test_a_rejected_command_is_surfaced(client, caplog, line):

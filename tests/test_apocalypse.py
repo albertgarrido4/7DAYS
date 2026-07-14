@@ -13,7 +13,13 @@ from sevendays_bot.domain.events import BloodMoonEnded, BloodMoonStarted
 from sevendays_bot.domain.stats import HordeStats, PlayerRegistry
 from sevendays_bot.models import Position
 from sevendays_bot.storage.db import Database
-from sevendays_bot.telnet.events import ChatMessage, EntityType, GamePref, ServerStatus
+from sevendays_bot.telnet.events import (
+    ChatMessage,
+    CommandRejected,
+    EntityType,
+    GamePref,
+    ServerStatus,
+)
 from sevendays_bot.telnet.executor import is_zombie
 
 from .conftest import make_config, player
@@ -337,6 +343,35 @@ async def test_the_test_command_without_a_catalog_says_so(bus, build, collector)
 
     assert not collector.of(SpawnZombie)
     assert "Sin catalogo" in collector.of(PrivateMessage)[0].text
+
+
+async def test_a_zombie_the_server_refuses_is_dropped_from_the_pool(bus, build, caplog):
+    """`entity class name 'X' unknown or not allowed to be instantiated`. Sin esto, el spawner
+    seguiría sacándolo del sorteo: un spawn desperdiciado cada segundo, y el mismo rechazo
+    repetido en el log durante seis horas."""
+    director, _ = build()
+    await teach_catalog(bus)
+    assert 124 in director.catalog
+
+    await bus.publish(
+        CommandRejected(
+            text="entity class name 'zombieBurntRadiated' unknown "
+            "or not allowed to be instantiated"
+        )
+    )
+
+    assert 124 not in director.catalog
+    assert set(director.catalog.values()) == {"zombieArlene", "zombieWightRadiated"}
+
+
+async def test_an_unrelated_rejection_does_not_touch_the_catalog(bus, build):
+    director, _ = build()
+    await teach_catalog(bus)
+    before = director.catalog
+
+    await bus.publish(CommandRejected(text="Usage: teleportplayer <id> <x> <y> <z>"))
+
+    assert director.catalog == before
 
 
 async def test_the_excluded_zombies_stay_out(bus, build):

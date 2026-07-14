@@ -28,13 +28,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import re
 
 from ..bus import EventBus
 from ..commands import PrivateMessage, Say, SpawnZombie
 from ..config import Config
 from ..models import Position
 from ..storage.db import Database
-from ..telnet.events import ChatMessage, EntityType, GamePref, PlayerListEntry, ServerStatus
+from ..telnet.events import (
+    ChatMessage,
+    CommandRejected,
+    EntityType,
+    GamePref,
+    PlayerListEntry,
+    ServerStatus,
+)
 from .events import ApocalypseSpawnPointSet, BloodMoonEnded, BloodMoonStarted
 from .stats import PlayerRegistry
 
@@ -44,6 +52,9 @@ log = logging.getLogger(__name__)
 COMMAND_PREFIX = "!apocalipsis"
 STATUS_COMMAND = "!apocalipsis"
 TEST_COMMAND = "!apocalipsistest"
+
+# `entity class name 'zombieFoo' unknown or not allowed to be instantiated`
+REJECTED_ENTITY_RE = re.compile(r"entity class name '([^']+)'", re.IGNORECASE)
 
 
 class ApocalypseDirector:
@@ -72,6 +83,7 @@ class ApocalypseDirector:
         self._bus.subscribe(ServerStatus, self.on_server_status)
         self._bus.subscribe(EntityType, self.on_entity_type)
         self._bus.subscribe(GamePref, self.on_game_pref)
+        self._bus.subscribe(CommandRejected, self.on_command_rejected)
         if not self._cfg.apocalypse_enabled:
             log.info("Apocalipsis desactivado: no se spawnearán zombis extra.")
             return
@@ -101,6 +113,30 @@ class ApocalypseDirector:
     @property
     def catalog(self) -> dict[int, str]:
         return dict(self._catalog)
+
+    async def on_command_rejected(self, event: CommandRejected) -> None:
+        """Drop a zombie class the server refuses to instantiate.
+
+        `entity class name 'X' unknown or not allowed to be instantiated` — some classes in the
+        listing simply can't be spawned. Without this, the spawner would keep drawing them from
+        the pool, wasting a spawn slot every second and filling the log with the same rejection
+        for six hours.
+        """
+        match = REJECTED_ENTITY_RE.search(event.text)
+        if not match:
+            return
+        name = match.group(1)
+
+        for index, known in list(self._catalog.items()):
+            if known.casefold() == name.casefold():
+                del self._catalog[index]
+                log.warning(
+                    "El servidor no permite invocar %s: fuera del sorteo "
+                    "(quedan %d tipos de zombi).",
+                    known,
+                    len(self._catalog),
+                )
+                return
 
     async def on_game_pref(self, pref: GamePref) -> None:
         """Watch for `MaxSpawnedZombies`, and complain if our cap leaves no room.

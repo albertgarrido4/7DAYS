@@ -69,32 +69,50 @@ Todos los comandos se envían terminados en `\r\n`.
 | `say "<msg>"` | | Mandar mensaje al chat global | ✅ `VERIFIED` |
 | `sayplayer <playername\|entityid> <msg>` | | Mensaje **privado** a un jugador | ✅ `VERIFIED` |
 | `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ✅ `VERIFIED` |
-| `spawnentityat <idx> <x> <y> <z>` | | Invocar una entidad en un punto | ✅ `VERIFIED` |
+| `spawnentityat <nombre> <x> <y> <z>` | | Invocar una entidad en un punto | ✅ `VERIFIED` |
 | `spawnentityat` (sin args) | | Lista `<índice> - <nombre>` de todas las entidades | ✅ `VERIFIED` |
 
-### `spawnentityat` y por qué no hay índices en el código
+### ⚠️ `spawnentityat` quiere el NOMBRE, aunque su ayuda diga lo contrario
 
-El comando recibe un **índice numérico**, no un nombre de clase, y va **delante** de las
-coordenadas. Ese índice es sencillamente la posición en una lista que **cambia entre versiones
-y según los mods cargados**. El 124 que hoy es `zombieBurntRadiated` puede ser `traderJoel` tras
-una actualización.
+La ayuda del comando dice `spawnentityat <entityidx> <x> <y> <z>`. **Es engañosa.** Si le mandas
+el número, el servidor responde:
 
-Por eso **no hay ni un solo índice grabado en el código**. Al arrancar, el bot ejecuta
-`spawnentityat` sin argumentos, parsea el listado y se queda con los índices cuyo **nombre**
-empieza por `zombie`. El mapeo se reconstruye en cada arranque.
+```
+entity class name '96' unknown or not allowed to be instantiated
+```
 
-Formato real (V 3.0.0):
+Lo que quiere es el **nombre de clase**: `spawnentityat zombieUtilityWorkerInfernal 923 63 -2049`.
+
+Esto costó una horda entera de depuración. Es el ejemplo perfecto de la regla del proyecto:
+**la ayuda del servidor no es la verdad; la verdad es lo que responde el servidor.**
+
+### El catálogo de entidades
+
+Aun así hace falta el listado, porque de ahí salen los **nombres** válidos. `spawnentityat` sin
+argumentos imprime:
 
 ```
 131 - zombieWightRadiated
 ```
 
-En este servidor los índices **1–145 son zombis** y de ahí en adelante animales, traders y
-vehículos. **No codifiques ese rango en ninguna parte**: es justo el dato que se rompe con una
-actualización o un mod nuevo. Los nombres no.
+El bot lo pide al arrancar y se queda con los que empiezan por `zombie`. En este servidor los
+índices 1–145 son zombis, pero **eso no está codificado en ninguna parte**: un rango de índices
+se rompe con cualquier actualización o mod. Los nombres no.
 
-Si el listado no llega o el parser no lo reconoce, **el apocalipsis no invoca nada** (decisión
-D8): antes una noche aburrida que un trader apareciendo en la base de alguien.
+Y hay clases que el servidor **se niega** a instanciar aunque estén en la lista. Cuando eso
+pasa, el bot lee el rechazo y **saca esa clase del sorteo**, o seguiría intentándolo cada
+segundo durante seis horas.
+
+### Los comandos rechazados no se pierden
+
+El bot dispara comandos al socket y **no espera respuesta** (este protocolo no correlaciona
+petición y respuesta). Durante un tiempo eso significó que un comando rechazado no producía
+absolutamente nada: ni error, ni aviso. El apocalipsis se pasó una horda entera "invocando" 120
+zombis que el servidor tiraba a la basura en silencio.
+
+Ahora `telnet/client.py` reconoce las quejas de la consola (`COMMAND_ERROR_MARKERS`), las loguea
+a WARNING y publica un `CommandRejected`. **Si añades un comando nuevo, comprueba que su error
+cae en esa lista.**
 
 ### `sayplayer` y los colores
 

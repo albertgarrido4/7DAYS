@@ -18,7 +18,7 @@ import logging
 
 from ..bus import EventBus
 from ..config import Config
-from .events import ConnectionEstablished, ConnectionLost
+from .events import CommandRejected, ConnectionEstablished, ConnectionLost
 from .parser import parse_line
 
 log = logging.getLogger(__name__)
@@ -43,6 +43,8 @@ COMMAND_ERROR_MARKERS = (
     "could not find",
     "unable to parse",
     "executing command",  # 7DTD prefixes command exceptions with this
+    # `entity class name 'X' unknown or not allowed to be instantiated`
+    "not allowed to be instantiated",
 )
 
 
@@ -175,11 +177,11 @@ class TelnetClient:
         event = parse_line(line)
         if event is None:
             self.unparsed_lines += 1
-            self._surface_command_error(line)
+            await self._surface_command_error(line)
             return
         await self._bus.publish(event)
 
-    def _surface_command_error(self, line: str) -> None:
+    async def _surface_command_error(self, line: str) -> None:
         """Shout when the server rejects one of our commands.
 
         The bot fires commands into the socket and never waits for a reply — there's no
@@ -195,3 +197,6 @@ class TelnetClient:
         lowered = line.lower()
         if any(marker in lowered for marker in COMMAND_ERROR_MARKERS):
             log.warning("El servidor rechazó un comando: %s", line.strip())
+            # Published, not just logged: the apocalypse spawner uses these to learn which
+            # zombie classes the server refuses to instantiate, and stop picking them.
+            await self._bus.publish(CommandRejected(text=line.strip()))

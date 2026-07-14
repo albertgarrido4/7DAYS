@@ -138,6 +138,17 @@ class ServerStatus:
 
 
 @dataclass(frozen=True, slots=True)
+class CommandRejected:
+    """The server complained about something we sent it.
+
+    There is no request/response correlation in this protocol, so we don't know *which* command
+    this refers to — only that one of them was refused. Consumers match on the text.
+    """
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class ConnectionEstablished:
     pass
 

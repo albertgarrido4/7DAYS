@@ -113,13 +113,16 @@ def test_normal_text_is_left_alone():
 # ── spawns ──────────────────────────────────────────────────────────────────
 
 
-async def test_spawn_sends_the_index_first(executor):
-    """`spawnentityat <entityidx> <x> <y> <z>` — el índice va DELANTE de las coordenadas."""
+async def test_spawn_sends_the_class_name_not_the_index(executor):
+    """La ayuda dice `spawnentityat <entityidx> ...`, pero la implementación quiere el NOMBRE.
+    Mandarle el número te devuelve:
+        entity class name '96' unknown or not allowed to be instantiated
+    """
     bus, client = executor()
     await bus.publish(
         SpawnZombie(position=Position(-50.4, 41.2, 75.9), index=124, name="zombieBurntRadiated")
     )
-    assert client.sent == ["spawnentityat 124 -50 41 76"]
+    assert client.sent == ["spawnentityat zombieBurntRadiated -50 41 76"]
 
 
 async def test_a_non_zombie_is_never_sent(executor):

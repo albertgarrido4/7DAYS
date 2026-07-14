@@ -120,7 +120,15 @@ class TelnetExecutor:
         pos = command.position
         await self._write(
             self._cfg.apocalypse_spawn_command.format(
-                entity=command.index, x=round(pos.x), y=round(pos.y), z=round(pos.z)
+                # `spawnentityat` wants the CLASS NAME, despite its help text saying
+                # `<entityidx>`. Passing the number gets you:
+                #   entity class name '96' unknown or not allowed to be instantiated
+                # The index is still available as {index} in case a mod expects it.
+                entity=command.name,
+                index=command.index,
+                x=round(pos.x),
+                y=round(pos.y),
+                z=round(pos.z),
             )
         )
 
