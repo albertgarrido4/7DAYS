@@ -13,7 +13,7 @@ from sevendays_bot.domain.events import BloodMoonEnded, BloodMoonStarted
 from sevendays_bot.domain.stats import HordeStats, PlayerRegistry
 from sevendays_bot.models import Position
 from sevendays_bot.storage.db import Database
-from sevendays_bot.telnet.events import ChatMessage, EntityType, ServerStatus
+from sevendays_bot.telnet.events import ChatMessage, EntityType, GamePref, ServerStatus
 from sevendays_bot.telnet.executor import is_zombie
 
 from .conftest import make_config, player
@@ -280,6 +280,37 @@ async def test_nothing_is_spawned_without_a_catalog(bus, db, build, collector):
 
     assert not collector.of(SpawnZombie)
     assert "lista de entidades" in " ".join(s.text for s in collector.of(Say))
+
+
+async def test_a_cap_with_no_headroom_spawns_nothing(bus, db, build, collector, caplog):
+    """El fallo real: el servidor ya mantiene 60 zombis por su cuenta (MaxSpawnedZombies), y
+    nuestro tope era TAMBIÉN 60. Durante la horda el mundo está lleno desde el primer segundo,
+    así que no se invocaba nada — y todo parecía correcto."""
+    director, _ = build(apocalypse_max_zombies=60)
+    await teach_catalog(bus)
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+
+    await bus.publish(GamePref("MaxSpawnedZombies", "60"))
+    await bus.publish(ServerStatus(players=1, zombies=60))  # el juego, en su límite
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await spawn_for(director)
+
+    assert not collector.of(SpawnZombie)
+    # Y sobre todo: que no se calle. Este era el segundo fallo.
+    assert "APOCALIPSIS SIN EFECTO" in caplog.text
+
+
+async def test_headroom_above_the_servers_own_limit_does_spawn(bus, db, build, collector):
+    director, _ = build(apocalypse_max_zombies=120)
+    await teach_catalog(bus)
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+
+    await bus.publish(GamePref("MaxSpawnedZombies", "60"))
+    await bus.publish(ServerStatus(players=1, zombies=60))
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await spawn_for(director)
+
+    assert collector.of(SpawnZombie)
 
 
 async def test_the_excluded_zombies_stay_out(bus, build):

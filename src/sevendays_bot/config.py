@@ -255,7 +255,11 @@ class Config:
             apocalypse_enabled=_bool("APOCALYPSE_ENABLED", True),
             apocalypse_every_n_hordes=_int("APOCALYPSE_EVERY_N_HORDES", 3),
             apocalypse_spawn_slots=_int("APOCALYPSE_SPAWN_SLOTS", 2),
-            apocalypse_max_zombies=_int("APOCALYPSE_MAX_ZOMBIES", 60),
+            # Must be HIGHER than the server's own GamePref.MaxSpawnedZombies (60 by default),
+            # or there is no headroom and the spawner silently does nothing: during a horde the
+            # game already keeps its population at the limit. The bot warns at startup if these
+            # two numbers leave no room.
+            apocalypse_max_zombies=_int("APOCALYPSE_MAX_ZOMBIES", 120),
             apocalypse_spawn_interval=_float("APOCALYPSE_SPAWN_INTERVAL", 1.0),
             apocalypse_spawn_jitter=_float("APOCALYPSE_SPAWN_JITTER", 2.0),
             # `spawnentityat <entityidx> <x> <y> <z>` — the index comes FIRST, and it is a

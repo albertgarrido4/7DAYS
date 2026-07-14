@@ -34,7 +34,7 @@ from ..commands import PrivateMessage, Say, SpawnZombie
 from ..config import Config
 from ..models import Position
 from ..storage.db import Database
-from ..telnet.events import ChatMessage, EntityType, PlayerListEntry, ServerStatus
+from ..telnet.events import ChatMessage, EntityType, GamePref, PlayerListEntry, ServerStatus
 from .events import ApocalypseSpawnPointSet, BloodMoonEnded, BloodMoonStarted
 from .stats import PlayerRegistry
 
@@ -63,11 +63,14 @@ class ApocalypseDirector:
         self._spawned_since_report = 0
         self._spawn_task: asyncio.Task | None = None
         self._spawned_this_horde = 0
+        self._max_spawned_zombies: int | None = None
+        self._at_cap = False
 
     def register(self) -> None:
         self._bus.subscribe(ChatMessage, self.on_chat)
         self._bus.subscribe(ServerStatus, self.on_server_status)
         self._bus.subscribe(EntityType, self.on_entity_type)
+        self._bus.subscribe(GamePref, self.on_game_pref)
         if not self._cfg.apocalypse_enabled:
             log.info("Apocalipsis desactivado: no se spawnearán zombis extra.")
             return
@@ -91,10 +94,49 @@ class ApocalypseDirector:
             if entity.name.casefold() not in allowed:
                 return
         self._catalog[entity.index] = entity.name
+        if len(self._catalog) == 1:
+            log.info("Catálogo de entidades recibido; empezando a recoger zombis…")
 
     @property
     def catalog(self) -> dict[int, str]:
         return dict(self._catalog)
+
+    async def on_game_pref(self, pref: GamePref) -> None:
+        """Watch for `MaxSpawnedZombies`, and complain if our cap leaves no room.
+
+        This is the trap that makes the whole feature do nothing, silently: the server keeps
+        its own population topped up to `MaxSpawnedZombies` all by itself. If our cap is the
+        same number (both default to 60), then during a horde the world is already at the limit
+        and we never spawn a single extra zombie — and everything *looks* fine.
+        """
+        if pref.name.casefold() != "maxspawnedzombies":
+            return
+        try:
+            self._max_spawned_zombies = int(float(pref.value))
+        except (TypeError, ValueError):
+            return
+
+        if not self._cfg.apocalypse_enabled:
+            return
+        if self._cfg.apocalypse_max_zombies <= self._max_spawned_zombies:
+            log.warning(
+                "APOCALIPSIS SIN EFECTO: el servidor ya mantiene hasta %d zombis "
+                "(GamePref.MaxSpawnedZombies) y tu APOCALYPSE_MAX_ZOMBIES es %d. "
+                "No hay margen: no se invocará ni un zombi extra. "
+                "Sube APOCALYPSE_MAX_ZOMBIES por encima de %d "
+                "(y MaxSpawnedZombies en serverconfig.xml, o el juego los despawneará).",
+                self._max_spawned_zombies,
+                self._cfg.apocalypse_max_zombies,
+                self._max_spawned_zombies,
+            )
+        else:
+            log.info(
+                "Apocalipsis: el servidor mantiene %d zombis, nosotros subimos el tope a %d "
+                "(margen de %d).",
+                self._max_spawned_zombies,
+                self._cfg.apocalypse_max_zombies,
+                self._cfg.apocalypse_max_zombies - self._max_spawned_zombies,
+            )
 
     # ── zombie headcount ────────────────────────────────────────────────────
 
@@ -168,14 +210,41 @@ class ApocalypseDirector:
         )
 
     async def _report_points(self, entry: PlayerListEntry) -> None:
+        """Doubles as the in-game diagnostic. The three things that make the spawner do
+        nothing are exactly the three it reports: no points, no catalog, no headroom."""
         points = await self._db.get_spawn_points()
-        if not points:
+
+        if points:
+            listing = " · ".join(f"{slot}: {pos}" for slot, pos in sorted(points.items()))
+            await self._tell(entry, f"Puntos: {listing}")
+        else:
             await self._tell(
-                entry, "No hay puntos de apocalipsis. Ponte en el sitio y usa !apocalipsis1."
+                entry, "No hay puntos. Ponte donde quieras y escribe !apocalipsis1."
             )
-            return
-        listing = " · ".join(f"{slot}: {pos}" for slot, pos in sorted(points.items()))
-        await self._tell(entry, f"Puntos de apocalipsis → {listing}")
+
+        await self._tell(
+            entry,
+            f"Zombis disponibles: {len(self._catalog)} · "
+            f"vivos ahora: ~{self.estimated_zombies} · "
+            f"tope: {self._cfg.apocalypse_max_zombies}"
+            + (
+                f" · el servidor ya mantiene {self._max_spawned_zombies}"
+                if self._max_spawned_zombies is not None
+                else ""
+            ),
+        )
+
+        if not self._catalog:
+            await self._tell(entry, "AVISO: sin catalogo de entidades, no se invocara nada.")
+        elif (
+            self._max_spawned_zombies is not None
+            and self._cfg.apocalypse_max_zombies <= self._max_spawned_zombies
+        ):
+            await self._tell(
+                entry,
+                "AVISO: el tope no deja margen sobre lo que el servidor ya mantiene. "
+                "No se invocara ni un zombi extra.",
+            )
 
     def _is_admin(self, entry: PlayerListEntry) -> bool:
         """Empty allowlist = anybody can move the spawn points.
@@ -220,11 +289,15 @@ class ApocalypseDirector:
             return
 
         self._spawned_this_horde = 0
+        self._at_cap = False
         self._spawn_task = asyncio.create_task(self._spawn_loop(list(points.values())))
         log.info(
-            "APOCALIPSIS: spawner arrancado en %d puntos, %d tipos de zombi disponibles",
+            "APOCALIPSIS: spawner arrancado — %d puntos, %d tipos de zombi, "
+            "~%d vivos ahora, tope %d",
             len(points),
             len(self._catalog),
+            self.estimated_zombies,
+            self._cfg.apocalypse_max_zombies,
         )
 
     async def _announce(self, text: str) -> None:
@@ -253,9 +326,22 @@ class ApocalypseDirector:
         """
         try:
             while True:
-                if self.estimated_zombies < self._cfg.apocalypse_max_zombies:
+                at_cap = self.estimated_zombies >= self._cfg.apocalypse_max_zombies
+                # Log the transition, not every tick — but at INFO, because "nothing is
+                # happening and nobody said why" is how this feature failed the first time.
+                if at_cap != self._at_cap:
+                    self._at_cap = at_cap
+                    log.info(
+                        "Apocalipsis %s: ~%d zombis vivos (tope %d)",
+                        "EN PAUSA" if at_cap else "invocando de nuevo",
+                        self.estimated_zombies,
+                        self._cfg.apocalypse_max_zombies,
+                    )
+
+                if not at_cap:
                     for point in points:
                         index, name = self._pick_zombie()
+                        log.debug("Apocalipsis: %s (%d) en %s", name, index, point)
                         await self._bus.publish(
                             SpawnZombie(
                                 position=self._jitter(point), index=index, name=name
@@ -263,12 +349,7 @@ class ApocalypseDirector:
                         )
                         self._spawned_since_report += 1
                         self._spawned_this_horde += 1
-                else:
-                    log.debug(
-                        "Apocalipsis en pausa: ~%d zombis vivos (tope %d)",
-                        self.estimated_zombies,
-                        self._cfg.apocalypse_max_zombies,
-                    )
+
                 await asyncio.sleep(self._cfg.apocalypse_spawn_interval)
         except asyncio.CancelledError:
             raise
