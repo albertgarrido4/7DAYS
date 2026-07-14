@@ -22,8 +22,11 @@ from ..config import Config
 from ..domain.events import KillMilestone
 from ..domain.players import PlayerStatsTracker
 from ..domain.stats import PlayerRegistry
+from ..telnet.events import ChatMessage
 
 log = logging.getLogger(__name__)
+
+STATS_COMMAND = "!stats"
 
 
 def number(value: int) -> str:
@@ -75,6 +78,21 @@ class StatsAnnouncer:
             log.info("Estadísticas periódicas desactivadas.")
             return
         self._bus.subscribe(KillMilestone, self.on_milestone)
+        self._bus.subscribe(ChatMessage, self.on_chat)
+
+    # ── on demand ───────────────────────────────────────────────────────────
+
+    async def on_chat(self, message: ChatMessage) -> None:
+        """`!stats` — una estadística ahora mismo, sin esperar al siguiente tick.
+
+        Esperar media hora para comprobar si algo funciona es un ciclo de prueba pésimo, y ya
+        nos costó una horda entera con el apocalipsis.
+        """
+        if message.is_from_server:
+            return
+        if message.text.strip().casefold() != STATS_COMMAND:
+            return
+        await self.announce_once()
 
     # ── milestones ──────────────────────────────────────────────────────────
 
@@ -101,15 +119,18 @@ class StatsAnnouncer:
 
     async def announce_once(self) -> bool:
         """Publish one stat. Returns False when there was nothing to say."""
+        # All three reasons for saying nothing log at INFO. "It just doesn't do anything and
+        # nobody says why" is the failure mode this project keeps having to fix.
         if not self._registry.has_data:
-            log.debug("Nadie conectado; no se anuncian estadísticas.")
+            log.info("Estadísticas: nadie conectado, no se anuncia nada.")
             return False
 
         message = self._pick()
         if message is None:
-            log.debug("Todavía no hay datos suficientes para ninguna estadística.")
+            log.info("Estadísticas: todavía no hay datos suficientes para ninguna.")
             return False
 
+        log.info("Estadísticas: %s", message)
         await self._say(message)
         return True
 

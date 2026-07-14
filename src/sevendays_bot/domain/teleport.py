@@ -127,7 +127,6 @@ class TeleportManager:
             await self._tell(
                 entry,
                 "!sethome guarda tu casa · !home te lleva a ella · !back a tu última muerte "
-                "· !apocalipsis1 / !apocalipsis2 fijan los puntos de spawn del apocalipsis",
             )
             return
         if command == SETHOME:

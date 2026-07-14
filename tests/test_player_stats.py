@@ -10,7 +10,7 @@ from sevendays_bot.domain.players import PlayerStatsTracker
 from sevendays_bot.domain.stats import PlayerRegistry
 from sevendays_bot.game.stats import StatsAnnouncer, duration, number
 from sevendays_bot.storage.db import Database
-from sevendays_bot.telnet.events import PlayerDied
+from sevendays_bot.telnet.events import ChatMessage, PlayerDied
 
 from .conftest import make_config, player
 
@@ -232,6 +232,35 @@ async def test_the_stat_rotates(bus, build, collector):
 
     kinds = [s.text.split(":")[0] for s in collector.of(Say)]
     assert not any(a == b for a, b in zip(kinds, kinds[1:], strict=False))
+
+
+async def test_the_stats_command_announces_one_right_now(bus, build, collector):
+    """Esperar media hora para comprobar si funciona es un ciclo de prueba pésimo."""
+    tracker, _, registry = build()
+    albert = player("Albert", kills=5000, deaths=10)
+    await see(tracker, registry, albert)
+
+    await bus.publish(
+        ChatMessage(
+            sender=albert.name,
+            text="!stats",
+            platform_id=albert.platform_id,
+            entity_id=albert.entity_id,
+        )
+    )
+
+    assert "[STATS]" in said(collector)
+
+
+async def test_the_bots_own_echo_is_not_a_stats_command(bus, build, collector):
+    tracker, _, registry = build()
+    await see(tracker, registry, player("Albert", kills=5000))
+
+    await bus.publish(
+        ChatMessage(sender="Server", text="!stats", platform_id="Server", entity_id=-1)
+    )
+
+    assert not collector.of(Say)
 
 
 async def test_an_empty_stat_is_skipped_not_faked(bus, build, collector):
