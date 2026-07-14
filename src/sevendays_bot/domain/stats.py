@@ -35,6 +35,7 @@ class HordeReport:
 
     The report says so out loud instead of publishing numbers that look real and aren't.
     """
+    apocalypse: bool = False
 
     @property
     def total_kills(self) -> int:
@@ -101,7 +102,7 @@ class HordeStats:
         # ranking — we simply stop updating them.
         self._latest[entry.key] = snapshot
 
-    def build_report(self, ended_at: datetime) -> HordeReport:
+    def build_report(self, ended_at: datetime, *, apocalypse: bool = False) -> HordeReport:
         scores: list[PlayerScore] = []
         for key, latest in self._latest.items():
             base = self._baseline.get(key, latest)
@@ -122,6 +123,7 @@ class HordeStats:
             ended_at=ended_at,
             scores=scores,
             partial=self.partial,
+            apocalypse=apocalypse,
         )
 
 

@@ -71,6 +71,48 @@ def _int_list(name: str, default: str) -> tuple[int, ...]:
     return tuple(sorted(values, reverse=True))
 
 
+# Vanilla 7DTD zombie class names. Deliberately a fixed allowlist rather than "whatever the
+# game knows about": entity *ids* shift between versions, and a stale id spawns a trader or a
+# vehicle instead of a zombie.
+#
+# Left out on purpose (add them via APOCALYPSE_ZOMBIES if you want the pain):
+#   zombieScreamer   — spawns more zombies, which fights our own headcount cap
+#   zombieDemolition — one mistake and there's no base left
+#
+# Verify against your server with `listknownentitytypes` over telnet.
+DEFAULT_ZOMBIES = (
+    "zombieArlene", "zombieBoe", "zombieDarlene", "zombieJoe", "zombieMarlene",
+    "zombieSteve", "zombieYo", "zombieBiker", "zombieBusinessMan", "zombieBurnt",
+    "zombieFatCop", "zombieFatHawaiian", "zombieLumberjack", "zombieMoe",
+    "zombieNurse", "zombieSkateboarder", "zombieSoldier", "zombieUtilityWorker",
+    "zombieSteveCrawler", "zombieSpider", "zombieCop",
+)
+
+
+def _zombie_list(name: str) -> tuple[str, ...]:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return DEFAULT_ZOMBIES
+
+    names = [part.strip() for part in raw.split(",") if part.strip()]
+    # Filter here as well as in the executor. A trader or a deer spawning into a horde because
+    # of a typo is exactly the kind of thing that's obvious in hindsight.
+    zombies = tuple(n for n in names if n.lower().startswith("zombie"))
+    if rejected := [n for n in names if n not in zombies]:
+        raise ConfigError(
+            f"{name} solo admite entidades cuyo nombre empiece por 'zombie'. "
+            f"Rechazadas: {', '.join(rejected)}"
+        )
+    if not zombies:
+        raise ConfigError(f"{name} no contiene ningún zombi válido.")
+    return zombies
+
+
+def _lower_set(name: str) -> frozenset[str]:
+    raw = os.getenv(name, "").strip()
+    return frozenset(part.strip().casefold() for part in raw.split(",") if part.strip())
+
+
 def _hex_colour(name: str, default: str) -> str:
     raw = os.getenv(name, default).strip().lstrip("#").upper() or default
     if len(raw) != 6 or any(c not in "0123456789ABCDEF" for c in raw):
@@ -130,6 +172,15 @@ class Config:
     restart_enabled: bool
     restart_time: tuple[int, int]
     restart_warnings: tuple[int, ...]
+
+    apocalypse_enabled: bool
+    apocalypse_every_n_hordes: int
+    apocalypse_spawn_slots: int
+    apocalypse_max_zombies: int
+    apocalypse_spawn_interval: float
+    apocalypse_spawn_command: str
+    apocalypse_zombies: tuple[str, ...]
+    apocalypse_admins: frozenset[str]
 
     teleport_enabled: bool
     teleport_warmup: int
@@ -208,6 +259,16 @@ class Config:
             restart_enabled=_bool("RESTART_ENABLED", True),
             restart_time=_time_of_day("RESTART_TIME", "09:00"),
             restart_warnings=_int_list("RESTART_WARNINGS", "30,15,5,1"),
+            apocalypse_enabled=_bool("APOCALYPSE_ENABLED", True),
+            apocalypse_every_n_hordes=_int("APOCALYPSE_EVERY_N_HORDES", 3),
+            apocalypse_spawn_slots=_int("APOCALYPSE_SPAWN_SLOTS", 2),
+            apocalypse_max_zombies=_int("APOCALYPSE_MAX_ZOMBIES", 60),
+            apocalypse_spawn_interval=_float("APOCALYPSE_SPAWN_INTERVAL", 1.0),
+            apocalypse_spawn_command=os.getenv(
+                "APOCALYPSE_SPAWN_COMMAND", "spawnentityat {x} {y} {z} {entity}"
+            ).strip(),
+            apocalypse_zombies=_zombie_list("APOCALYPSE_ZOMBIES"),
+            apocalypse_admins=_lower_set("APOCALYPSE_ADMINS"),
             teleport_enabled=_bool("TELEPORT_ENABLED", True),
             teleport_warmup=_int("TELEPORT_WARMUP", 5),
             teleport_tolerance=_float("TELEPORT_TOLERANCE", 0.5),

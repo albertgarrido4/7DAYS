@@ -53,6 +53,19 @@ class TeleportPlayer:
 
 
 @dataclass(frozen=True, slots=True)
+class SpawnZombie:
+    """Spawn one zombie at a position, during an apocalypse horde.
+
+    `entity` is a class name, never a numeric id: ids shift between versions and a stale one
+    would happily spawn a trader, a vehicle or a deer. The executor refuses anything whose name
+    doesn't start with `zombie`, so a typo in the config can't turn the horde into a petting zoo.
+    """
+
+    position: Position
+    entity: str
+
+
+@dataclass(frozen=True, slots=True)
 class RequestPlayerList:
     """Ask for an `lp` right now, off the normal polling cadence.
 

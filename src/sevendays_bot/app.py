@@ -8,6 +8,7 @@ import logging
 from .bot.publisher import DiscordPublisher
 from .bus import EventBus
 from .config import Config
+from .domain.apocalypse import ApocalypseDirector
 from .domain.bloodmoon import BloodMoonTracker
 from .domain.players import PlayerStatsTracker
 from .domain.restart import RestartAnnouncer
@@ -66,6 +67,9 @@ async def main() -> None:
     await player_stats.load()
     player_stats.register()
 
+    apocalypse = ApocalypseDirector(bus, cfg, db, registry=tracker.registry)
+    apocalypse.register()
+
     restarts = RestartAnnouncer(bus, cfg)
 
     # ── outputs ─────────────────────────────────────────────────────────────
@@ -113,6 +117,7 @@ async def main() -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await apocalypse.stop()
         # Don't lose up to a minute of survival time and kill counts on a clean shutdown.
         await player_stats.flush()
         await publisher.close()

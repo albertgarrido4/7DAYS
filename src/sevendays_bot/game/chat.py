@@ -52,38 +52,75 @@ class GameChatAnnouncer:
     async def _say(self, text: str) -> None:
         await self._bus.publish(Say(text=text, color=self._cfg.color_info))
 
+    @staticmethod
+    def _tag(is_apocalypse: bool) -> str:
+        return "[APOCALIPSIS]" if is_apocalypse else "[BLOOD MOON]"
+
+    @staticmethod
+    def _days(count: int) -> str:
+        return f"{count} dia" if count == 1 else f"{count} dias"
+
     async def _on_forecast(self, event: BloodMoonForecast) -> None:
-        noun = "dia" if event.days_until == 1 else "dias"
+        tag = self._tag(event.is_apocalypse)
+
         if event.uncertain and event.window:
             low, high = event.window
             await self._blood(
-                f"[BLOOD MOON] Se acerca la horda: puede caer entre el dia {low} y el {high}."
+                f"{tag} Se acerca la horda: puede caer entre el dia {low} y el {high}."
             )
             return
-        await self._blood(
-            f"[BLOOD MOON] Faltan {event.days_until} {noun} "
+
+        if event.is_apocalypse:
+            await self._blood(
+                f"{tag} Faltan {self._days(event.days_until)} para el APOCALIPSIS "
+                f"(dia {event.horde_day}). No sera una horda normal."
+            )
+            return
+
+        line = (
+            f"{tag} Faltan {self._days(event.days_until)} "
             f"para la horda del dia {event.horde_day}."
         )
+        # On a normal forecast, also say how far the apocalypse still is — that's the whole
+        # point of having a bigger event: knowing it's coming.
+        if event.days_until_apocalypse and event.apocalypse_day:
+            line += (
+                f" Y {self._days(event.days_until_apocalypse)} para el APOCALIPSIS "
+                f"(dia {event.apocalypse_day})."
+            )
+        await self._blood(line)
 
     async def _on_tonight(self, event: BloodMoonTonight) -> None:
+        if event.is_apocalypse:
+            await self._blood(
+                f"[APOCALIPSIS] Hoy es dia {event.horde_day} y toca APOCALIPSIS. "
+                f"A las 22:00 esto se llena de zombis. Preparaos de verdad."
+            )
+            return
         await self._blood(
             f"[BLOOD MOON] Hoy es dia {event.horde_day}: la horda entra a las 22:00. Preparaos."
         )
 
     async def _on_imminent(self, event: BloodMoonImminent) -> None:
         await self._blood(
-            f"[BLOOD MOON] La horda entra en 1 hora de juego "
+            f"{self._tag(event.is_apocalypse)} La horda entra en 1 hora de juego "
             f"(~{event.real_minutes_left:.0f} min reales). "
             f"Ultima oportunidad para volver a la base."
         )
 
     async def _on_started(self, event: BloodMoonStarted) -> None:
+        if event.is_apocalypse:
+            await self._blood(
+                f"[APOCALIPSIS] El APOCALIPSIS del dia {event.horde_day} ha EMPEZADO. "
+                f"Que dios os pille confesados."
+            )
+            return
         await self._blood(f"[BLOOD MOON] La horda del dia {event.horde_day} ha EMPEZADO. Suerte.")
 
     async def _on_ended(self, event: BloodMoonEnded) -> None:
         report = event.report
         await self._blood(
-            f"[BLOOD MOON] Horda del dia {report.day} terminada. "
+            f"{self._tag(report.apocalypse)} Horda del dia {report.day} terminada. "
             f"{report.total_kills} zombis matados."
         )
 

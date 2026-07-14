@@ -44,6 +44,7 @@ WELCOME_MESSAGES: tuple[str, ...] = (
 )
 
 
+
 class WelcomeAnnouncer:
     def __init__(self, bus: EventBus, cfg: Config) -> None:
         self._bus = bus

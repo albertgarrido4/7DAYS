@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS player_stats (
     updated_at            TEXT    NOT NULL
 );
 
+-- Where the apocalypse horde spawns extra zombies. Set in-game with !apocalipsis1 / !apocalipsis2.
+CREATE TABLE IF NOT EXISTS spawn_points (
+    slot        INTEGER PRIMARY KEY,
+    x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+    set_by      TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
 -- Last death position, for !back. Persisted too, so a bot restart doesn't lose it.
 CREATE TABLE IF NOT EXISTS deaths (
     player_key  TEXT PRIMARY KEY,
@@ -150,6 +158,27 @@ class Database:
         )
         row = await cursor.fetchone()
         return Position(x=row[0], y=row[1], z=row[2]) if row else None
+
+    # ── apocalypse spawn points ─────────────────────────────────────────────
+
+    async def set_spawn_point(self, slot: int, position: Position, set_by: str) -> None:
+        await self._conn.execute(
+            "INSERT INTO spawn_points (slot, x, y, z, set_by, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, datetime('now'))"
+            " ON CONFLICT(slot) DO UPDATE SET"
+            "   x = excluded.x, y = excluded.y, z = excluded.z,"
+            "   set_by = excluded.set_by, updated_at = excluded.updated_at",
+            (slot, position.x, position.y, position.z, set_by),
+        )
+        await self._conn.commit()
+
+    async def get_spawn_points(self) -> dict[int, Position]:
+        cursor = await self._conn.execute(
+            "SELECT slot, x, y, z FROM spawn_points ORDER BY slot"
+        )
+        return {
+            row[0]: Position(x=row[1], y=row[2], z=row[3]) for row in await cursor.fetchall()
+        }
 
     # ── all-time player stats ───────────────────────────────────────────────
 

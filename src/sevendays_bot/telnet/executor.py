@@ -9,13 +9,25 @@ from __future__ import annotations
 import logging
 
 from ..bus import EventBus
-from ..commands import PrivateMessage, RequestPlayerList, Say, TeleportPlayer
+from ..commands import PrivateMessage, RequestPlayerList, Say, SpawnZombie, TeleportPlayer
 from ..config import Config
 from .client import TelnetClient
 
 log = logging.getLogger(__name__)
 
 SAY_MAX_LENGTH = 200
+ZOMBIE_PREFIX = "zombie"
+
+
+def is_zombie(entity: str) -> bool:
+    """The last line of defence before we spawn something into a live server.
+
+    Every vanilla zombie class name starts with `zombie` (`zombieArlene`, `zombieDog`,
+    `zombieVulture`…). Animals are `animal*`, traders are `trader*`, vehicles `vehicle*`. So a
+    prefix check is enough to guarantee that a typo in `APOCALYPSE_ZOMBIES` — or a stale entity
+    list after a game update — can never spawn a trader or a deer into someone's base.
+    """
+    return entity.strip().lower().startswith(ZOMBIE_PREFIX)
 
 
 def sanitise_say(text: str) -> str:
@@ -51,6 +63,7 @@ class TelnetExecutor:
         self._bus.subscribe(Say, self._on_say)
         self._bus.subscribe(PrivateMessage, self._on_private_message)
         self._bus.subscribe(TeleportPlayer, self._on_teleport)
+        self._bus.subscribe(SpawnZombie, self._on_spawn_zombie)
         self._bus.subscribe(RequestPlayerList, self._on_request_players)
 
     async def _write(self, command: str) -> None:
@@ -90,6 +103,22 @@ class TelnetExecutor:
         await self._write(
             f"teleportplayer {command.target} "
             f"{round(pos.x)} {round(pos.y)} {round(pos.z)}"
+        )
+
+    async def _on_spawn_zombie(self, command: SpawnZombie) -> None:
+        if not is_zombie(command.entity):
+            # Refuse rather than send. Anything that isn't a zombie is a bug upstream, and the
+            # consequence of guessing wrong is a trader or a vehicle materialising in the world.
+            log.error(
+                "Se ha intentado spawnear %r, que no es un zombi. Bloqueado.", command.entity
+            )
+            return
+
+        pos = command.position
+        await self._write(
+            self._cfg.apocalypse_spawn_command.format(
+                x=round(pos.x), y=round(pos.y), z=round(pos.z), entity=command.entity
+            )
         )
 
     async def _on_request_players(self, _: RequestPlayerList) -> None:

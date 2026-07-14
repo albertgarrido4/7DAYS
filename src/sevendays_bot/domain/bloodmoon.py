@@ -154,6 +154,26 @@ class BloodMoonTracker:
         freq = self.prefs.bloodmoon_frequency
         return max(freq, math.ceil(day / freq) * freq)
 
+    # ── apocalypse: every Nth horde is a bigger one ──────────────────────────
+
+    @property
+    def _apocalypse_period(self) -> int | None:
+        """In game days. With freq 7 and every-3-hordes, that's day 21, 42, 63…"""
+        every = self._cfg.apocalypse_every_n_hordes
+        if not self._enabled or every <= 0:
+            return None
+        return self.prefs.bloodmoon_frequency * every
+
+    def is_apocalypse_day(self, day: int) -> bool:
+        period = self._apocalypse_period
+        return bool(period) and day > 0 and day % period == 0
+
+    def next_apocalypse_day(self, day: int) -> int | None:
+        period = self._apocalypse_period
+        if period is None or day < 0:
+            return None
+        return max(period, math.ceil(day / period) * period)
+
     def _is_candidate(self, day: int) -> bool:
         """Could a horde fall on this day, accounting for BloodMoonRange?"""
         if not self._enabled or day <= 0:
@@ -216,13 +236,20 @@ class BloodMoonTracker:
                 "el informe se marcará como parcial.",
                 horde_day,
             )
-        log.info("🩸 Blood moon día %s: EMPEZADA (%d jugadores)", horde_day, len(seed or {}))
+        apocalypse = self.is_apocalypse_day(horde_day)
+        log.info(
+            "🩸 Blood moon día %s%s: EMPEZADA (%d jugadores)",
+            horde_day,
+            " [APOCALIPSIS]" if apocalypse else "",
+            len(seed or {}),
+        )
 
         await self._bus.publish(
             BloodMoonStarted(
                 horde_day=horde_day,
                 players_online=len(seed or {}),
                 partial=partial,
+                is_apocalypse=apocalypse,
             )
         )
 
@@ -238,7 +265,9 @@ class BloodMoonTracker:
         if stats is None or horde_day is None:  # defensive; shouldn't happen
             return
 
-        report = stats.build_report(ended_at=datetime.now(UTC))
+        report = stats.build_report(
+            ended_at=datetime.now(UTC), apocalypse=self.is_apocalypse_day(horde_day)
+        )
         log.info(
             "🩸 Blood moon día %s: TERMINADA — %d kills entre %d jugadores%s",
             horde_day,
@@ -266,6 +295,8 @@ class BloodMoonTracker:
             if uncertain
             else None
         )
+        apocalypse = self.is_apocalypse_day(target)
+        apocalypse_day = self.next_apocalypse_day(now.day)
 
         if days_until > 0:
             if days_until in self._cfg.warn_days and self._once(f"warn:{target}:{days_until}"):
@@ -275,13 +306,22 @@ class BloodMoonTracker:
                         days_until=days_until,
                         uncertain=uncertain,
                         window=window,
+                        is_apocalypse=apocalypse,
+                        apocalypse_day=apocalypse_day,
+                        days_until_apocalypse=(
+                            apocalypse_day - now.day if apocalypse_day else None
+                        ),
                     )
                 )
             return
 
         # days_until == 0 → the horde is tonight (we're not ACTIVE yet, so hour < 22).
         if now.hour >= self._cfg.tonight_hour and self._once(f"tonight:{target}"):
-            await self._bus.publish(BloodMoonTonight(horde_day=target, uncertain=uncertain))
+            await self._bus.publish(
+                BloodMoonTonight(
+                    horde_day=target, uncertain=uncertain, is_apocalypse=apocalypse
+                )
+            )
 
         if now.hour >= self._cfg.imminent_hour and self._once(f"imminent:{target}"):
             hours_left = max(0, HORDE_START_HOUR - now.hour)
@@ -290,6 +330,7 @@ class BloodMoonTracker:
                     horde_day=target,
                     game_hours_left=hours_left,
                     real_minutes_left=hours_left * self.prefs.real_minutes_per_game_hour,
+                    is_apocalypse=apocalypse,
                 )
             )
 

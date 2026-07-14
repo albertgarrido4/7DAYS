@@ -25,6 +25,7 @@ BLOOD_RED = 0xC0392B
 GREEN = 0x2ECC71
 GREY = 0x95A5A6
 BLUE = 0x3498DB
+PURPLE = 0x8E44AD
 
 MEDALS = ["🥇", "🥈", "🥉"]
 MAX_RANKED = 15
@@ -39,17 +40,39 @@ def _format_duration(delta: timedelta) -> str:
     return f"{minutes}min"
 
 
+def _days(count: int) -> str:
+    return f"{count} día" if count == 1 else f"{count} días"
+
+
 def forecast(event: BloodMoonForecast) -> discord.Embed:
-    days = event.days_until
-    noun = "día" if days == 1 else "días"
-    embed = discord.Embed(
-        title=f"🌕 Blood Moon en {days} {noun}",
-        description=(
-            f"La horda del **día {event.horde_day}** se acerca. "
-            f"Id preparando defensas, munición y bloques."
-        ),
-        color=ORANGE,
-    )
+    if event.is_apocalypse:
+        embed = discord.Embed(
+            title=f"☠️ APOCALIPSIS en {_days(event.days_until)}",
+            description=(
+                f"El **día {event.horde_day}** no es una horda normal: "
+                f"el bot invocará zombis extra durante toda la noche."
+            ),
+            color=PURPLE,
+        )
+    else:
+        embed = discord.Embed(
+            title=f"🌕 Blood Moon en {_days(event.days_until)}",
+            description=(
+                f"La horda del **día {event.horde_day}** se acerca. "
+                f"Id preparando defensas, munición y bloques."
+            ),
+            color=ORANGE,
+        )
+        if event.days_until_apocalypse and event.apocalypse_day:
+            embed.add_field(
+                name="☠️ Próximo apocalipsis",
+                value=(
+                    f"En **{_days(event.days_until_apocalypse)}** "
+                    f"(día {event.apocalypse_day})."
+                ),
+                inline=False,
+            )
+
     if event.uncertain and event.window:
         low, high = event.window
         embed.add_field(
@@ -64,14 +87,24 @@ def forecast(event: BloodMoonForecast) -> discord.Embed:
 
 
 def tonight(event: BloodMoonTonight) -> discord.Embed:
-    embed = discord.Embed(
-        title="🩸 Esta noche hay Blood Moon",
-        description=(
-            f"Día **{event.horde_day}**. La horda entra a las **22:00** "
-            f"y termina a las **04:00**."
-        ),
-        color=ORANGE,
-    )
+    if event.is_apocalypse:
+        embed = discord.Embed(
+            title="☠️ Esta noche: APOCALIPSIS",
+            description=(
+                f"Día **{event.horde_day}**. De **22:00** a **04:00**, zombis extra "
+                f"sin parar. Esta no es una horda cualquiera."
+            ),
+            color=PURPLE,
+        )
+    else:
+        embed = discord.Embed(
+            title="🩸 Esta noche hay Blood Moon",
+            description=(
+                f"Día **{event.horde_day}**. La horda entra a las **22:00** "
+                f"y termina a las **04:00**."
+            ),
+            color=ORANGE,
+        )
     if event.uncertain:
         embed.set_footer(text="El día exacto no es predecible (BloodMoonRange > 0).")
     return embed
@@ -89,11 +122,21 @@ def imminent(event: BloodMoonImminent) -> discord.Embed:
 
 
 def started(event: BloodMoonStarted) -> discord.Embed:
-    embed = discord.Embed(
-        title="🩸🧟 ¡LA HORDA HA EMPEZADO!",
-        description=f"Blood Moon del **día {event.horde_day}**. Que empiece la carnicería.",
-        color=BLOOD_RED,
-    )
+    if event.is_apocalypse:
+        embed = discord.Embed(
+            title="☠️🧟 ¡EL APOCALIPSIS HA EMPEZADO!",
+            description=(
+                f"Día **{event.horde_day}**. Zombis extra hasta las 04:00. "
+                f"Que dios os pille confesados."
+            ),
+            color=PURPLE,
+        )
+    else:
+        embed = discord.Embed(
+            title="🩸🧟 ¡LA HORDA HA EMPEZADO!",
+            description=f"Blood Moon del **día {event.horde_day}**. Que empiece la carnicería.",
+            color=BLOOD_RED,
+        )
     embed.add_field(name="Jugadores conectados", value=str(event.players_online))
     if event.partial:
         embed.set_footer(
@@ -124,7 +167,11 @@ def report(event: BloodMoonEnded) -> discord.Embed:
     rep: HordeReport = event.report
 
     embed = discord.Embed(
-        title=f"📊 Informe de la Blood Moon — Día {rep.day}",
+        title=(
+            f"📊 Informe del APOCALIPSIS — Día {rep.day}"
+            if rep.apocalypse
+            else f"📊 Informe de la Blood Moon — Día {rep.day}"
+        ),
         color=GREY if rep.partial else GREEN,
     )
 

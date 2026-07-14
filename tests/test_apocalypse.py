@@ -1,0 +1,307 @@
+"""Apocalypse hordes: every Nth blood moon, topped up with extra zombies."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from sevendays_bot.commands import PrivateMessage, Say, SpawnZombie
+from sevendays_bot.domain.apocalypse import ApocalypseDirector
+from sevendays_bot.domain.bloodmoon import BloodMoonTracker
+from sevendays_bot.domain.events import BloodMoonEnded, BloodMoonStarted
+from sevendays_bot.domain.stats import HordeStats, PlayerRegistry
+from sevendays_bot.models import Position
+from sevendays_bot.storage.db import Database
+from sevendays_bot.telnet.events import ChatMessage, ServerStatus
+from sevendays_bot.telnet.executor import is_zombie
+
+from .conftest import make_config, player
+from .test_bloodmoon import tick
+
+BASE = Position(100.0, 40.0, 200.0)
+GATE = Position(-50.0, 41.0, 75.0)
+
+
+def horde_starts(day: int, *, apocalypse: bool) -> BloodMoonStarted:
+    return BloodMoonStarted(
+        horde_day=day, players_online=1, partial=False, is_apocalypse=apocalypse
+    )
+
+
+@pytest.fixture
+async def db(tmp_path):
+    database = await Database.connect(tmp_path / "apoc.db")
+    yield database
+    await database.close()
+
+
+@pytest.fixture
+def build(bus, db, collector):
+    def _build(**overrides):
+        # 20ms ticks: the loop's cadence is `asyncio.sleep`, there's nothing to assert about
+        # the real one, and a 1s tick would make the suite crawl.
+        overrides.setdefault("apocalypse_spawn_interval", 0.02)
+        cfg = make_config(**overrides)
+        registry = PlayerRegistry()
+        director = ApocalypseDirector(bus, cfg, db, registry=registry)
+        director.register()
+        collector.watch(SpawnZombie, Say, PrivateMessage)
+        return director, registry
+
+    return _build
+
+
+async def chat(bus, text: str, *, entry) -> None:
+    await bus.publish(
+        ChatMessage(
+            sender=entry.name,
+            text=text,
+            platform_id=entry.platform_id,
+            entity_id=entry.entity_id,
+        )
+    )
+
+
+# ── cada cuántas hordas ─────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def tracker(bus, cfg, collector):
+    tracker = BloodMoonTracker(bus, cfg)
+    tracker.register()
+    return tracker
+
+
+@pytest.mark.parametrize(
+    ("day", "expected"),
+    # Horda cada 7 días; apocalipsis cada 3 hordas → días 21, 42, 63.
+    [(7, False), (14, False), (21, True), (28, False), (35, False), (42, True), (63, True)],
+)
+def test_every_third_horde_is_an_apocalypse(tracker, day, expected):
+    assert tracker.is_apocalypse_day(day) is expected
+
+
+def test_a_day_that_is_not_a_horde_day_is_never_an_apocalypse(tracker):
+    assert not tracker.is_apocalypse_day(20)
+    assert not tracker.is_apocalypse_day(22)
+
+
+@pytest.mark.parametrize(("day", "expected"), [(1, 21), (20, 21), (21, 21), (22, 42), (42, 42)])
+def test_next_apocalypse_day(tracker, day, expected):
+    assert tracker.next_apocalypse_day(day) == expected
+
+
+async def test_a_normal_forecast_also_says_how_far_the_apocalypse_is(tracker, collector):
+    from sevendays_bot.domain.events import BloodMoonForecast
+
+    collector.watch(BloodMoonForecast)
+    await tick(tracker, 13, 9)  # 1 día para la horda del 14, que NO es apocalipsis
+
+    [forecast] = collector.of(BloodMoonForecast)
+    assert not forecast.is_apocalypse
+    assert forecast.days_until == 1
+    assert forecast.apocalypse_day == 21
+    assert forecast.days_until_apocalypse == 8
+
+
+async def test_the_apocalypse_forecast_is_flagged(tracker, collector):
+    from sevendays_bot.domain.events import BloodMoonForecast
+
+    collector.watch(BloodMoonForecast)
+    await tick(tracker, 20, 9)  # 1 día para el día 21
+
+    [forecast] = collector.of(BloodMoonForecast)
+    assert forecast.is_apocalypse
+    assert forecast.horde_day == 21
+
+
+async def test_the_horde_start_and_report_carry_the_apocalypse_flag(tracker, collector):
+    collector.watch(BloodMoonStarted, BloodMoonEnded)
+
+    await tick(tracker, 21, 20)
+    await tick(tracker, 21, 22)
+    await tick(tracker, 22, 4)
+
+    assert collector.of(BloodMoonStarted)[0].is_apocalypse
+    assert collector.of(BloodMoonEnded)[0].report.apocalypse
+
+
+async def test_a_normal_horde_is_not_an_apocalypse(tracker, collector):
+    collector.watch(BloodMoonStarted)
+
+    await tick(tracker, 14, 20)
+    await tick(tracker, 14, 22)
+
+    assert not collector.of(BloodMoonStarted)[0].is_apocalypse
+
+
+# ── !apocalipsis1 / !apocalipsis2 ───────────────────────────────────────────
+
+
+async def test_setting_a_spawn_point_saves_the_current_position(bus, db, build, collector):
+    _, registry = build()
+    albert = player("Albert", pos=GATE)
+    registry.update(albert)
+
+    await chat(bus, "!apocalipsis1", entry=albert)
+
+    assert await db.get_spawn_points() == {1: GATE}
+    assert "guardado" in collector.of(PrivateMessage)[0].text
+
+
+async def test_two_spawn_points(bus, db, build):
+    _, registry = build()
+    albert = player("Albert", pos=GATE)
+    registry.update(albert)
+    await chat(bus, "!apocalipsis1", entry=albert)
+
+    albert = player("Albert", pos=BASE)
+    registry.update(albert)
+    await chat(bus, "!apocalipsis2", entry=albert)
+
+    assert await db.get_spawn_points() == {1: GATE, 2: BASE}
+
+
+async def test_an_out_of_range_slot_is_rejected(bus, db, build, collector):
+    _, registry = build(apocalypse_spawn_slots=2)
+    albert = player("Albert", pos=GATE)
+    registry.update(albert)
+
+    await chat(bus, "!apocalipsis9", entry=albert)
+
+    assert await db.get_spawn_points() == {}
+    assert "Solo hay 2 puntos" in collector.of(PrivateMessage)[0].text
+
+
+async def test_only_admins_can_move_the_points_when_a_list_is_configured(bus, db, build, collector):
+    """Quien fija el punto decide dónde cae la horda extra. Con la lista vacía puede hacerlo
+    cualquiera, que es justo por lo que existe la opción de restringirlo."""
+    _, registry = build(apocalypse_admins=frozenset({"dongarrafa"}))
+    intruder = player("Griefer", eid=9, pos=BASE)
+    registry.update(intruder)
+
+    await chat(bus, "!apocalipsis1", entry=intruder)
+
+    assert await db.get_spawn_points() == {}
+    assert "No tienes permiso" in collector.of(PrivateMessage)[0].text
+
+
+async def test_a_player_not_in_lp_is_ignored(bus, db, build, collector):
+    build()  # registry vacío
+    await chat(bus, "!apocalipsis1", entry=player("Fantasma", eid=99))
+    assert await db.get_spawn_points() == {}
+    assert not collector.events
+
+
+# ── el spawner ──────────────────────────────────────────────────────────────
+
+
+async def spawn_for(director, ticks: int = 4) -> None:
+    await asyncio.sleep(0.02 * ticks)
+    await director.stop()
+
+
+async def test_zombies_are_spawned_at_every_saved_point(bus, db, build, collector):
+    director, _ = build()
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await db.set_spawn_point(2, BASE, set_by="Albert")
+    await bus.publish(ServerStatus(players=2, zombies=0))
+
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await spawn_for(director)
+
+    spawns = collector.of(SpawnZombie)
+    assert spawns
+    assert {s.position for s in spawns} == {GATE, BASE}
+
+
+async def test_only_zombies_are_ever_spawned(bus, db, build, collector):
+    """La razón de que exista una lista blanca: un id de entidad obsoleto tras una actualización
+    del juego spawnearía un trader o un vehículo, no un zombi."""
+    director, _ = build()
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await bus.publish(ServerStatus(players=1, zombies=0))
+
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await spawn_for(director)
+
+    assert collector.of(SpawnZombie)
+    for spawn in collector.of(SpawnZombie):
+        assert is_zombie(spawn.entity)
+
+
+async def test_spawning_stops_at_the_cap(bus, db, build, collector):
+    """El servidor ya está lleno: no metemos más."""
+    director, _ = build(apocalypse_max_zombies=60)
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await bus.publish(ServerStatus(players=1, zombies=60))
+
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await spawn_for(director)
+
+    assert not collector.of(SpawnZombie)
+
+
+async def test_the_count_does_not_go_stale_between_status_lines(bus, db, build, collector):
+    """`Zom: N` llega cada ~30s, no cada segundo. Si compararamos siempre contra el último
+    número reportado, spawnearíamos durante 30 segundos contra un dato viejo y nos pasaríamos
+    del tope de largo. Por eso se cuenta también lo que llevamos invocado."""
+    director, _ = build(apocalypse_max_zombies=10)
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await bus.publish(ServerStatus(players=1, zombies=8))  # y no llega ninguno más
+
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await spawn_for(director, ticks=15)
+
+    # 8 reportados + 2 invocados = 10 → se para. Sin la estimación, habrían salido 15.
+    assert len(collector.of(SpawnZombie)) == 2
+
+
+async def test_a_fresh_status_line_resets_the_estimate(bus, db, build):
+    director, _ = build(apocalypse_max_zombies=60)
+    await bus.publish(ServerStatus(players=1, zombies=20))
+    director._spawned_since_report = 5
+    assert director.estimated_zombies == 25
+
+    await bus.publish(ServerStatus(players=1, zombies=30))
+    assert director.estimated_zombies == 30
+
+
+async def test_a_normal_horde_spawns_nothing(bus, db, build, collector):
+    director, _ = build()
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await bus.publish(ServerStatus(players=1, zombies=0))
+
+    await bus.publish(horde_starts(14, apocalypse=False))
+    await spawn_for(director)
+
+    assert not collector.of(SpawnZombie)
+
+
+async def test_spawning_stops_when_the_horde_ends(bus, db, build, collector):
+    from datetime import UTC, datetime
+
+    director, _ = build()
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await bus.publish(ServerStatus(players=1, zombies=0))
+    await bus.publish(horde_starts(21, apocalypse=True))
+
+    await asyncio.sleep(0.05)
+    report = HordeStats(day=21, started_at=datetime.now(UTC), seed={}).build_report(
+        datetime.now(UTC), apocalypse=True
+    )
+    await bus.publish(BloodMoonEnded(report=report))
+
+    spawned = len(collector.of(SpawnZombie))
+    await asyncio.sleep(0.1)
+    assert len(collector.of(SpawnZombie)) == spawned  # ni uno más
+
+
+async def test_an_apocalypse_without_spawn_points_says_so(bus, db, build, collector):
+    director, _ = build()
+    await bus.publish(horde_starts(21, apocalypse=True))
+    await asyncio.sleep(0.05)
+
+    assert not collector.of(SpawnZombie)
+    assert "No hay puntos de spawn" in " ".join(s.text for s in collector.of(Say))
