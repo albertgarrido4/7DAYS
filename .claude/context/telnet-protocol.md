@@ -69,6 +69,7 @@ Todos los comandos se envían terminados en `\r\n`.
 | `say "<msg>"` | | Mandar mensaje al chat global | ✅ `VERIFIED` |
 | `sayplayer <playername\|entityid> <msg>` | | Mensaje **privado** a un jugador | ✅ `VERIFIED` |
 | `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ✅ `VERIFIED` |
+| `le` | `listents` | Lista **todas** las entidades: drones, vehículos, zombis, bolsas | ✅ `VERIFIED` |
 | `spawnentityat <nombre> <x> <y> <z>` | | Invocar una entidad en un punto | ✅ `VERIFIED` |
 | `spawnentityat` (sin args) | | Lista `<índice> - <nombre>` de todas las entidades | ✅ `VERIFIED` |
 
@@ -102,6 +103,48 @@ se rompe con cualquier actualización o mod. Los nombres no.
 Y hay clases que el servidor **se niega** a instanciar aunque estén en la lista. Cuando eso
 pasa, el bot lee el rechazo y **saca esa clase del sorteo**, o seguiría intentándolo cada
 segundo durante seis horas.
+
+### `le` (listents) — lo único que ve más allá de los jugadores  (`VERIFIED`)
+
+`lp` lista jugadores y nada más. `le` lista **todo**:
+
+```
+1. id=80118, [type=EntityDrone, id=80118, belongsPlayerId=171], pos=(1992.8, 51.9, -570.0), rot=(0.0, 182.8, 0.0), lifetime=float.Max, remote=False, dead=False, health=600
+2. id=60551, [type=EntityDrone, id=60551, belongsPlayerId=-1], pos=(1974.3, 50.1, -564.5), ...
+4. id=63231, [type=EntityMotorcycle, name=vehicleMotorcycle, id=63231], pos=(...), ...
+8. id=77392, [type=EntityLootContainer, name=?], pos=(...), lifetime=-0.1, remote=False, dead=True,
+```
+
+**`belongsPlayerId` es la clave**: casa una entidad con el entity id de su dueño (el mismo que
+da `lp`). Es lo que permite que `!dron` encuentre *tu* dron. Un `-1` significa huérfano — y hay
+drones abandonados tirados por el mapa de verdad, así que "el dron más cercano" cogería uno de
+esos.
+
+> ⚠️ **La línea de `le` tiene la MISMA forma que la de `lp`** (`N. id=NNN, ...`). El parser las
+> distingue por el `[type=`, y comprueba las entidades **primero**. Sin eso, el regex de
+> jugadores casaría y leería `[type=EntityDrone, ...]` como el nombre de alguien.
+
+`le` no se sondea nunca: son cientos de líneas (cada bolsa de loot es una entidad). Solo se pide
+bajo demanda, desde `!dron`.
+
+### No se puede mover una entidad que no sea un jugador  (`VERIFIED`)
+
+Probado contra el servidor:
+
+```
+>>> teleportplayer 80118 1992 52 -564      (80118 = un dron)
+Playername or entity/userid id not found.
+```
+
+La ayuda de `teleportplayer` dice que acepta `<user id / player name / entity id>`, pero ese
+entity id tiene que ser **el de un jugador**. D11 otra vez.
+
+Y no hay alternativa: `teleport` y `teleportpoirelative` son solo para el jugador local, `tppoi`
+es una ventana del cliente, y `teleportentity` **no existe**. Por eso `!dron` te lleva **a ti**
+al dron, y no al revés.
+
+`teleportplayer` sí entiende **`y = -1` como "al suelo"**, lo que evita dejar a alguien dentro de
+una roca al ir a por un dron atascado.
 
 ### Los comandos rechazados no se pierden
 

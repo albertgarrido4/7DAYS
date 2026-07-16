@@ -71,6 +71,15 @@ class SpawnZombie:
 
 
 @dataclass(frozen=True, slots=True)
+class RequestEntityList:
+    """Ask for an `le` right now.
+
+    Not polled on a schedule: the listing is every entity in the world (loot bags included, so
+    hundreds of lines) and only `!dron` ever needs it.
+    """
+
+
+@dataclass(frozen=True, slots=True)
 class RequestPlayerList:
     """Ask for an `lp` right now, off the normal polling cadence.
 

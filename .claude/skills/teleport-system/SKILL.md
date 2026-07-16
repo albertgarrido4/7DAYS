@@ -5,6 +5,28 @@ description: Usar al tocar los comandos de teleport del chat del juego (!sethome
 
 # Sistema de teleports
 
+## `!dron` va al revés de lo que parece
+
+**No se puede mover una entidad que no sea un jugador.** Está probado contra el servidor:
+`teleportplayer <id_del_dron> ...` responde `Playername or entity/userid id not found.` y no
+mueve nada. No hay ningún comando que lo haga (`teleportentity` no existe).
+
+Por eso `!dron` **te teletransporta a ti hasta el dron**. Si alguna vez lo "arreglas" para que
+mueva el dron, no funcionará.
+
+Dos detalles que se ganaron con datos reales:
+
+- **Se identifica por `belongsPlayerId`, nunca por cercanía.** Hay drones huérfanos
+  (`belongsPlayerId=-1`) tirados por el mapa. "El dron más cercano" cogería uno de esos — y
+  fallaría justo cuando el tuyo está lejos, que es para lo que existe el comando.
+- **Se aterriza con `y = -1` (al suelo), no a la altura del dron.** El dron se atasca dentro de
+  rocas y en tejados; igualar su altura te metería ahí con él.
+- Si el dron está a `y < 2` **se ha caído del mapa** (visto: `pos=(1984.3, 0.0, -574.9)`). Se
+  dice y no se teletransporta: llegarías a la superficie y el dron seguiría debajo.
+
+Y lleva el **mismo warmup que `!home`**: parece inofensivo porque no eliges destino, pero aparcas
+el dron en la base y tienes una vía de escape.
+
 ## Las dos cosas que el telnet NO te da (y cómo las conseguimos igual)
 
 Si no entiendes esto, cualquier cambio que hagas aquí romperá algo en silencio.
@@ -55,6 +77,7 @@ cancelaría teleports legítimos de gente que está quieta.
 | Regla | Dónde |
 |---|---|
 | Sin casa guardada → "usa !sethome primero" | `_destination` |
+| `!dron` te mueve **a ti**, nunca al dron | `_drone_destination` |
 | Sin muerte guardada → "no hay posición de muerte" | `_destination` |
 | Jugador que no está en `lp` → **ignorar en silencio** | `on_chat` → `registry.resolve` |
 | El eco de nuestro propio `say` no es un comando | `ChatMessage.is_from_server` |

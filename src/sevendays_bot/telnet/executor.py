@@ -9,7 +9,14 @@ from __future__ import annotations
 import logging
 
 from ..bus import EventBus
-from ..commands import PrivateMessage, RequestPlayerList, Say, SpawnZombie, TeleportPlayer
+from ..commands import (
+    PrivateMessage,
+    RequestEntityList,
+    RequestPlayerList,
+    Say,
+    SpawnZombie,
+    TeleportPlayer,
+)
 from ..config import Config
 from .client import TelnetClient
 
@@ -65,6 +72,7 @@ class TelnetExecutor:
         self._bus.subscribe(TeleportPlayer, self._on_teleport)
         self._bus.subscribe(SpawnZombie, self._on_spawn_zombie)
         self._bus.subscribe(RequestPlayerList, self._on_request_players)
+        self._bus.subscribe(RequestEntityList, self._on_request_entities)
 
     async def _write(self, command: str) -> None:
         """Every write to the game server goes through here.
@@ -136,3 +144,6 @@ class TelnetExecutor:
         # NOT routed through _write: `lp` is a read. It must keep working under DRY_RUN, or the
         # teleport warmup would have nothing to compare and every dry-run TP would "cancel".
         await self._client.send("lp")
+
+    async def _on_request_entities(self, _: RequestEntityList) -> None:
+        await self._client.send("le")  # a read, like `lp` — exempt from DRY_RUN on purpose

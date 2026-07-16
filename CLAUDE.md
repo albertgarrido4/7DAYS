@@ -10,7 +10,7 @@ parsea el stream de logs y actúa sobre dos salidas: **Discord** y el **chat del
 | Aviso de reinicio diario (09:00, hora real) | ✅ embed | ✅ texto |
 | Estadísticas rotativas cada 30 min + hitos de kills | — | ✅ |
 | Bienvenida aleatoria al entrar | — | ✅ |
-| `!sethome` / `!home` / `!back` | — | ✅ privado, con countdown |
+| `!sethome` / `!home` / `!back` / `!dron` | — | ✅ privado, con countdown |
 
 El bot **avisa** del reinicio pero **no lo ejecuta** (decisión D9).
 

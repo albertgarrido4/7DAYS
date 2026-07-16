@@ -22,11 +22,11 @@ import logging
 from dataclasses import dataclass
 
 from ..bus import EventBus
-from ..commands import PrivateMessage, RequestPlayerList, TeleportPlayer
+from ..commands import PrivateMessage, RequestEntityList, RequestPlayerList, TeleportPlayer
 from ..config import Config
 from ..models import Position
 from ..storage.db import Database
-from ..telnet.events import ChatMessage, PlayerDied, PlayerListEntry
+from ..telnet.events import ChatMessage, EntityListEntry, PlayerDied, PlayerListEntry
 from .stats import PlayerRegistry
 
 log = logging.getLogger(__name__)
@@ -34,12 +34,26 @@ log = logging.getLogger(__name__)
 SETHOME = "!sethome"
 HOME = "!home"
 BACK = "!back"
+DRONE = "!dron"
 HELP = "!tp"
 
-COMMANDS = {SETHOME, HOME, BACK, HELP}
+COMMANDS = {SETHOME, HOME, BACK, DRONE, HELP}
 
 # How long we'll wait for a fresh `lp` response before giving up on the position check.
 FRESH_TIMEOUT = 6.0
+
+# `le` lists every entity in the world — loot bags included, so hundreds of lines. There's no
+# per-player marker to wait for, so we just collect for a moment and then look.
+ENTITY_LIST_WINDOW = 3.0
+
+# Below this height the drone has fallen out of the world (we've seen `pos=(1984.3, 0.0, ...)`
+# in the wild). Ground level is ~30-70 on a normal map, so anything down here is broken.
+UNDERWORLD_Y = 2.0
+
+# `teleportplayer` reads y = -1 as "put them on the ground". Landing on the surface at the
+# drone's x/z beats landing at the drone's exact height, which could be inside a rock or on a
+# roof — the very situations where the drone gets stuck in the first place.
+ON_GROUND_Y = -1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,10 +81,13 @@ class TeleportManager:
         self._last_teleport: dict[str, float] = {}
         self._waiters: dict[str, list[asyncio.Future[PlayerListEntry]]] = {}
         self._tasks: set[asyncio.Task] = set()
+        self._entities: list[EntityListEntry] = []
+        self._collecting_entities = False
 
     def register(self) -> None:
         self._bus.subscribe(ChatMessage, self.on_chat)
         self._bus.subscribe(PlayerListEntry, self.on_player_entry)
+        self._bus.subscribe(EntityListEntry, self.on_entity_entry)
         self._bus.subscribe(PlayerDied, self.on_player_died)
 
     async def drain(self) -> None:
@@ -85,6 +102,16 @@ class TeleportManager:
         for future in self._waiters.pop(entry.key, []):
             if not future.done():
                 future.set_result(entry)
+
+    async def on_entity_entry(self, entity: EntityListEntry) -> None:
+        """Collect `le` lines, but only while someone is actually asking for them.
+
+        `le` is never polled — it's every entity in the world — so outside a `!dron` these
+        events shouldn't arrive at all. Ignoring them keeps a stale listing from ever being
+        mistaken for a fresh one.
+        """
+        if self._collecting_entities:
+            self._entities.append(entity)
 
     async def on_player_died(self, event: PlayerDied) -> None:
         """Freeze the last known position as the death location.
@@ -127,6 +154,7 @@ class TeleportManager:
             await self._tell(
                 entry,
                 "!sethome guarda tu casa · !home te lleva a ella · !back a tu última muerte "
+                "· !dron te lleva con tu dron",
             )
             return
         if command == SETHOME:
@@ -145,8 +173,11 @@ class TeleportManager:
         await self._tell(entry, f"Casa guardada en {entry.position}.")
 
     async def _start_teleport(self, entry: PlayerListEntry, command: str) -> None:
-        if command == HOME and self._blocked_by_bloodmoon():
-            await self._tell(entry, "No puedes usar !home durante la Blood Moon.")
+        # !dron is grouped with !home for blocking. It looks harmless — you don't pick the
+        # destination — but park the drone at base and it becomes an escape hatch, which is
+        # exactly what !home is blocked for.
+        if command in (HOME, DRONE) and self._blocked_by_bloodmoon():
+            await self._tell(entry, f"No puedes usar {command} durante la Blood Moon.")
             return
         if command == BACK and self._blocked_by_bloodmoon(back=True):
             await self._tell(entry, "No puedes usar !back durante la Blood Moon.")
@@ -178,11 +209,81 @@ class TeleportManager:
                 return None
             return _Destination(position=home, label="tu casa")
 
+        if command == DRONE:
+            return await self._drone_destination(entry)
+
         death = await self._db.get_death(entry.key)
         if death is None:
             await self._tell(entry, "No hay posición de muerte guardada.")
             return None
         return _Destination(position=death, label="tu última muerte")
+
+    async def _drone_destination(self, entry: PlayerListEntry) -> _Destination | None:
+        """Where your drone is.
+
+        Note the direction: we move the PLAYER, never the drone. `teleportplayer` only accepts
+        players — its help claims it takes an entity id, but feeding it a drone's id answers
+        `Playername or entity/userid id not found.` and nothing moves. There is no command on
+        this server that relocates a non-player entity.
+        """
+        await self._tell(entry, "Buscando tu dron...")
+        drone = await self._find_drone(entry)
+
+        if drone is None:
+            await self._tell(entry, "No encuentro ningun dron tuyo desplegado.")
+            return None
+        if drone.position is None:
+            await self._tell(entry, "He encontrado tu dron pero no se donde esta.")
+            return None
+
+        if drone.position.y < UNDERWORLD_Y:
+            # Teleporting you here would put you on the surface while the drone stays under the
+            # map — pointless. Say what happened instead of pretending to fix it.
+            await self._tell(
+                entry,
+                f"Tu dron se ha caido por debajo del mundo (y={drone.position.y:.0f}). "
+                f"No hay forma de recuperarlo: tendras que fabricar otro.",
+            )
+            return None
+
+        distance = (
+            entry.position.distance_to(drone.position) if entry.position else None
+        )
+        if distance is not None:
+            await self._tell(entry, f"Dron encontrado a {distance:.0f}m. Alla vamos.")
+
+        return _Destination(
+            # x/z of the drone, but land on the ground: the drone gets stuck inside rocks and on
+            # roofs, and matching its exact height would drop you in there with it.
+            position=Position(drone.position.x, ON_GROUND_Y, drone.position.z),
+            label="tu dron",
+        )
+
+    async def _find_drone(self, entry: PlayerListEntry) -> EntityListEntry | None:
+        """Ask for a fresh `le` and pick out *this player's* drone.
+
+        Matching on `belongsPlayerId` matters: orphaned drones (`belongsPlayerId=-1`) really do
+        litter the map, and "the nearest drone" would grab one of those — or somebody else's.
+        Worse, it'd fail exactly when the drone is stuck far away, which is the whole point.
+        """
+        self._entities.clear()
+        self._collecting_entities = True
+        try:
+            await self._bus.publish(RequestEntityList())
+            await asyncio.sleep(ENTITY_LIST_WINDOW)
+            mine = [
+                e
+                for e in self._entities
+                if e.is_drone and not e.dead and e.owner_id == entry.entity_id
+            ]
+        finally:
+            self._collecting_entities = False
+            self._entities.clear()
+
+        if not mine:
+            return None
+        # More than one shouldn't happen, but if it does, the healthiest is the best guess.
+        return max(mine, key=lambda e: e.health or 0)
 
     # ── the warmup ──────────────────────────────────────────────────────────
 

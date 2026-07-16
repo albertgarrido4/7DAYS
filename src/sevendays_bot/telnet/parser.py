@@ -18,6 +18,7 @@ import re
 from ..models import Position
 from .events import (
     ChatMessage,
+    EntityListEntry,
     EntityType,
     GamePref,
     GameTime,
@@ -31,6 +32,7 @@ from .events import (
 
 Event = (
     ChatMessage
+    | EntityListEntry
     | EntityType
     | GamePref
     | GameTime
@@ -63,6 +65,16 @@ KEY_VALUE_RE = re.compile(r"(\w+)=([^,]+)")
 POSITION_RE = re.compile(
     r"pos=\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)", re.IGNORECASE
 )
+
+# `le` (listents) → "1. id=80118, [type=EntityDrone, id=80118, belongsPlayerId=171], pos=(...)"
+#
+# Careful: this has the SAME `N. id=NNN,` shape as an `lp` player line. The two are told apart
+# by the `[type=` bracket, and the entity check runs first — otherwise the player regex would
+# match an entity and read `[type=EntityDrone, ...]` as somebody's name.
+ENTITY_HEAD_RE = re.compile(r"^\s*\d+\.\s+id=(\d+),\s*\[type=(\w+)", re.IGNORECASE)
+ENTITY_OWNER_RE = re.compile(r"belongsPlayerId=(-?\d+)", re.IGNORECASE)
+ENTITY_DEAD_RE = re.compile(r"\bdead=(True|False)\b", re.IGNORECASE)
+ENTITY_HEALTH_RE = re.compile(r"\bhealth=(\d+)\b", re.IGNORECASE)
 
 PLAYER_TOTAL_RE = re.compile(r"^Total of (\d+) in the game\s*$", re.IGNORECASE)
 
@@ -103,6 +115,46 @@ def _to_int(raw: str | None) -> int | None:
         return None
 
 
+def _parse_position(body: str) -> Position | None:
+    if not (match := POSITION_RE.search(body)):
+        return None
+    try:
+        return Position(float(match.group(1)), float(match.group(2)), float(match.group(3)))
+    except ValueError:
+        return None
+
+
+def _parse_entity_entry(body: str) -> EntityListEntry | None:
+    head = ENTITY_HEAD_RE.match(body)
+    if not head:
+        return None
+
+    entity_id = _to_int(head.group(1))
+    if entity_id is None:
+        return None
+
+    owner_id = None
+    if owner := ENTITY_OWNER_RE.search(body):
+        owner_id = _to_int(owner.group(1))
+
+    dead = False
+    if flag := ENTITY_DEAD_RE.search(body):
+        dead = flag.group(1).lower() == "true"
+
+    health = None
+    if hp := ENTITY_HEALTH_RE.search(body):
+        health = _to_int(hp.group(1))
+
+    return EntityListEntry(
+        entity_id=entity_id,
+        entity_type=head.group(2),
+        owner_id=owner_id,
+        position=_parse_position(body),
+        health=health,
+        dead=dead,
+    )
+
+
 def _parse_player_entry(body: str) -> PlayerListEntry | None:
     head = PLAYER_HEAD_RE.match(body)
     if not head:
@@ -121,13 +173,7 @@ def _parse_player_entry(body: str) -> PlayerListEntry | None:
         return None
 
     platform_id = fields.get("pltfmid") or None
-
-    position: Position | None = None
-    if pos := POSITION_RE.search(body):
-        try:
-            position = Position(float(pos.group(1)), float(pos.group(2)), float(pos.group(3)))
-        except ValueError:
-            position = None
+    position = _parse_position(body)
 
     return PlayerListEntry(
         entity_id=entity_id,
@@ -157,6 +203,12 @@ def parse_line(line: str) -> Event | None:
             return GameTime(day=int(m.group(1)), hour=hour, minute=minute)
 
         if body[:1].isdigit() and "id=" in body:
+            # Entities first: an `le` line has the same `N. id=NNN,` prefix as an `lp` one, and
+            # the player regex would happily read `[type=EntityDrone, ...]` as a player's name.
+            if "[type=" in body:
+                if entity := _parse_entity_entry(body):
+                    return entity
+                return None
             if entry := _parse_player_entry(body):
                 return entry
 

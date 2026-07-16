@@ -12,6 +12,7 @@ import pytest
 from sevendays_bot.models import Position
 from sevendays_bot.telnet.events import (
     ChatMessage,
+    EntityListEntry,
     EntityType,
     GamePref,
     GameTime,
@@ -243,6 +244,72 @@ def test_real_server_game_prefs():
 
 def test_real_server_status_line():
     assert parse_line(REAL_STATUS) == ServerStatus(players=1, zombies=1)
+
+
+# ── `le` (listents) ─────────────────────────────────────────────────────────
+# Líneas literales de la captura del 2026-07-16 (V 3.0.1 b4).
+
+REAL_DRONE = (
+    "1. id=80118, [type=EntityDrone, id=80118, belongsPlayerId=171], "
+    "pos=(1992.8, 51.9, -570.0), rot=(0.0, 182.8, 0.0), lifetime=float.Max, "
+    "remote=False, dead=False, health=600"
+)
+
+
+def test_real_server_entity_line():
+    event = parse_line(REAL_DRONE)
+    assert isinstance(event, EntityListEntry)
+    assert event.entity_id == 80118
+    assert event.entity_type == "EntityDrone"
+    assert event.owner_id == 171
+    assert event.position == Position(1992.8, 51.9, -570.0)
+    assert event.health == 600
+    assert not event.dead
+    assert event.is_drone
+    assert event.is_owned
+
+
+def test_an_entity_line_is_not_mistaken_for_a_player():
+    """Trampa mortal: `le` y `lp` empiezan igual (`N. id=NNN,`). Sin el chequeo del `[type=`,
+    el regex de jugadores casaría y leería `[type=EntityDrone, ...]` como el nombre de alguien."""
+    assert not isinstance(parse_line(REAL_DRONE), PlayerListEntry)
+    assert isinstance(parse_line(LP_LINE), PlayerListEntry)
+
+
+def test_an_orphaned_drone():
+    """`belongsPlayerId=-1`: drones abandonados que están tirados por el mapa de verdad."""
+    line = (
+        "2. id=60551, [type=EntityDrone, id=60551, belongsPlayerId=-1], "
+        "pos=(1974.3, 50.1, -564.5), rot=(0.0, 166.0, 0.0), lifetime=float.Max, "
+        "remote=False, dead=False, health=565"
+    )
+    event = parse_line(line)
+    assert event.owner_id == -1
+    assert event.is_drone
+    assert not event.is_owned
+
+
+def test_an_entity_with_no_owner_field():
+    line = (
+        "4. id=63231, [type=EntityMotorcycle, name=vehicleMotorcycle, id=63231], "
+        "pos=(1988.2, 59.1, -574.4), rot=(0.0, 260.5, 295.3), lifetime=float.Max, "
+        "remote=False, dead=False, health=1638"
+    )
+    event = parse_line(line)
+    assert event.entity_type == "EntityMotorcycle"
+    assert event.owner_id is None
+    assert not event.is_drone
+    assert not event.is_owned
+
+
+def test_a_dead_entity():
+    line = (
+        "8. id=77392, [type=EntityLootContainer, name=?], pos=(1964.2, 44.5, -578.3), "
+        "rot=(17.1, 254.9, 297.9), lifetime=-0.1, remote=False, dead=True,"
+    )
+    event = parse_line(line)
+    assert event.entity_type == "EntityLootContainer"
+    assert event.dead
 
 
 @pytest.mark.parametrize(

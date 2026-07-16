@@ -13,12 +13,24 @@ from __future__ import annotations
 import pytest
 
 from sevendays_bot.bus import EventBus
-from sevendays_bot.commands import PrivateMessage, RequestPlayerList, Say, TeleportPlayer
+from sevendays_bot.commands import (
+    PrivateMessage,
+    RequestEntityList,
+    RequestPlayerList,
+    Say,
+    TeleportPlayer,
+)
+from sevendays_bot.domain import teleport as teleport_module
 from sevendays_bot.domain.stats import PlayerRegistry
 from sevendays_bot.domain.teleport import TeleportManager
 from sevendays_bot.models import Position
 from sevendays_bot.storage.db import Database
-from sevendays_bot.telnet.events import ChatMessage, PlayerDied, PlayerListEntry
+from sevendays_bot.telnet.events import (
+    ChatMessage,
+    EntityListEntry,
+    PlayerDied,
+    PlayerListEntry,
+)
 
 from .conftest import make_config, player
 
@@ -27,13 +39,14 @@ SPOT = Position(10.0, 40.0, 20.0)
 
 
 class FakeServer:
-    """Answers `lp` requests with scripted entries."""
+    """Answers `lp` and `le` requests with scripted entries."""
 
     def __init__(self, bus: EventBus, registry: PlayerRegistry) -> None:
         self._bus = bus
         self._registry = registry
         self.script: list[PlayerListEntry] = []
         self.current: PlayerListEntry | None = None
+        self.entities: list[EntityListEntry] = []
 
     def online(self, entry: PlayerListEntry) -> None:
         self.current = entry
@@ -45,6 +58,26 @@ class FakeServer:
             self._registry.update(entry)
             await self._bus.publish(entry)
 
+    async def on_entity_request(self, _: RequestEntityList) -> None:
+        for entity in self.entities:
+            await self._bus.publish(entity)
+
+
+def drone(
+    *, eid: int = 80118, owner: int | None = 171, pos: Position | None = None, health: int = 600
+) -> EntityListEntry:
+    """A line of `le`, shaped like the real server's:
+
+    `1. id=80118, [type=EntityDrone, id=80118, belongsPlayerId=171], pos=(...), health=600`
+    """
+    return EntityListEntry(
+        entity_id=eid,
+        entity_type="EntityDrone",
+        owner_id=owner,
+        position=pos if pos is not None else Position(1992.8, 51.9, -570.0),
+        health=health,
+    )
+
 
 @pytest.fixture
 async def db(tmp_path):
@@ -54,7 +87,7 @@ async def db(tmp_path):
 
 
 @pytest.fixture
-def build(bus, db, collector):
+def build(bus, db, collector, monkeypatch):
     """Returns a factory so a test can tweak the config."""
 
     def _build(**config_overrides):
@@ -63,6 +96,9 @@ def build(bus, db, collector):
         # countdown test overrides it.
         config_overrides.setdefault("teleport_warmup", 0)
         cfg = make_config(**config_overrides)
+        # The `le` collection window is a fixed `asyncio.sleep`; 3 real seconds per drone test
+        # would make the suite crawl and proves nothing.
+        monkeypatch.setattr(teleport_module, "ENTITY_LIST_WINDOW", 0.01)
         registry = PlayerRegistry()
         bloodmoon = {"active": False}
         manager = TeleportManager(
@@ -74,6 +110,7 @@ def build(bus, db, collector):
 
         server = FakeServer(bus, registry)
         bus.subscribe(RequestPlayerList, server.on_request)
+        bus.subscribe(RequestEntityList, server.on_entity_request)
         collector.watch(PrivateMessage, Say, TeleportPlayer)
         return manager, server, bloodmoon
 
@@ -314,6 +351,145 @@ async def test_death_of_an_unknown_player_is_ignored(bus, db, build):
     build()
     await bus.publish(PlayerDied(name="Fantasma"))
     assert await db.get_death("Steam_171") is None
+
+
+# ── !dron ───────────────────────────────────────────────────────────────────
+#
+# Ojo con la dirección: se mueve al JUGADOR, nunca al dron. `teleportplayer` solo acepta
+# jugadores — su ayuda dice que admite un entity id, pero pasarle el del dron responde
+# "Playername or entity/userid id not found." y no se mueve nada. No hay ningún comando en este
+# servidor que mueva una entidad que no sea un jugador.
+
+
+async def test_dron_teleports_you_to_your_drone(bus, build, collector):
+    manager, server, _ = build()
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = [drone(owner=171, pos=Position(1992.8, 51.9, -570.0))]
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    [teleport] = collector.of(TeleportPlayer)
+    assert teleport.target == "171"  # el jugador, no el dron
+    assert teleport.position.x == 1992.8
+    assert teleport.position.z == -570.0
+
+
+async def test_dron_lands_you_on_the_ground_not_at_the_drones_height(bus, build, collector):
+    """El dron se atasca dentro de rocas y en tejados — que es justo cuando usas !dron. Igualar
+    su altura te metería ahí con él. `teleportplayer` entiende y=-1 como 'al suelo'."""
+    manager, server, _ = build()
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = [drone(owner=171, pos=Position(500.0, 78.0, 300.0))]  # en un tejado
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    [teleport] = collector.of(TeleportPlayer)
+    assert teleport.position.y == -1.0
+
+
+async def test_dron_picks_YOUR_drone_not_an_orphaned_one(bus, build, collector):
+    """Los drones huérfanos (belongsPlayerId=-1) están tirados por el mapa de verdad. "El dron
+    más cercano" cogería uno de esos, y encima fallaría justo cuando el tuyo está lejos, que es
+    para lo que sirve el comando."""
+    manager, server, _ = build()
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = [
+        drone(eid=60551, owner=-1, pos=Position(11.0, 40.0, 21.0)),  # huérfano, pegado a ti
+        drone(eid=39178, owner=999, pos=Position(12.0, 40.0, 22.0)),  # de otro jugador
+        drone(eid=80118, owner=171, pos=Position(1992.8, 51.9, -570.0)),  # el tuyo, lejos
+    ]
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    [teleport] = collector.of(TeleportPlayer)
+    assert teleport.position.x == 1992.8
+
+
+async def test_dron_without_a_drone(bus, build, collector):
+    manager, server, _ = build()
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = []
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    assert not collector.of(TeleportPlayer)
+    assert "no encuentro ningun dron tuyo" in said(collector)
+
+
+async def test_a_drone_that_fell_out_of_the_world_is_reported_not_chased(bus, build, collector):
+    """Visto en el servidor real: `pos=(1984.3, 0.0, -574.9)`. Teletransportarte ahí te dejaría
+    en la superficie con el dron aún bajo el mapa: inútil. Mejor decir la verdad."""
+    manager, server, _ = build()
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = [drone(owner=171, pos=Position(1984.3, 0.0, -574.9))]
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    assert not collector.of(TeleportPlayer)
+    assert "por debajo del mundo" in said(collector)
+
+
+async def test_a_dead_drone_is_ignored(bus, build, collector):
+    manager, server, _ = build()
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    dead = drone(owner=171)
+    server.entities = [
+        EntityListEntry(
+            entity_id=dead.entity_id,
+            entity_type="EntityDrone",
+            owner_id=171,
+            position=dead.position,
+            dead=True,
+        )
+    ]
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    assert not collector.of(TeleportPlayer)
+
+
+async def test_dron_is_cancelled_if_you_move(bus, build, collector):
+    """Mismo warmup que !home: aparcas el dron en la base y si no !dron sería una vía de escape."""
+    manager, server, _ = build()
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = [drone(owner=171)]
+    server.script = [
+        player("Albert", eid=171, pos=SPOT),
+        player("Albert", eid=171, pos=Position(SPOT.x + 5, SPOT.y, SPOT.z)),
+    ]
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    assert not collector.of(TeleportPlayer)
+    assert "cancelado" in said(collector)
+
+
+async def test_dron_can_be_blocked_during_the_bloodmoon(bus, build, collector):
+    manager, server, bloodmoon = build(teleport_block_home_in_bloodmoon=True)
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = [drone(owner=171)]
+    bloodmoon["active"] = True
+
+    await chat(bus, "!dron", entry=albert)
+    await manager.drain()
+
+    assert not collector.of(TeleportPlayer)
+    assert "blood moon" in said(collector)
 
 
 # ── validaciones ────────────────────────────────────────────────────────────

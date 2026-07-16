@@ -64,6 +64,36 @@ class PlayerListEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class EntityListEntry:
+    """One line of `le` (listents).
+
+    The only way to see anything that isn't a player: drones, vehicles, zombies, loot bags.
+    `lp` lists players and nothing else.
+
+    `owner_id` is the gold here — it's what makes `!dron` able to find *your* drone rather than
+    one of the orphaned ones lying around the map.
+    """
+
+    entity_id: int
+    entity_type: str
+    """`EntityDrone`, `EntityZombie`, `EntityMotorcycle`, `EntityLootContainer`…"""
+    owner_id: int | None = None
+    """`belongsPlayerId`. None when the field is absent, -1 when the entity is orphaned."""
+    position: Position | None = None
+    health: int | None = None
+    dead: bool = False
+
+    @property
+    def is_drone(self) -> bool:
+        return self.entity_type.casefold() == "entitydrone"
+
+    @property
+    def is_owned(self) -> bool:
+        """False for orphaned entities (`belongsPlayerId=-1`), which really do litter the map."""
+        return self.owner_id is not None and self.owner_id >= 0
+
+
+@dataclass(frozen=True, slots=True)
 class PlayerListEnd:
     """`Total of N in the game` — marks the end of an `lp` response."""
 
