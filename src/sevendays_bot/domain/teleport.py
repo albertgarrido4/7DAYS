@@ -193,13 +193,34 @@ class TeleportManager:
             )
             return
 
-        destination = await self._destination(entry, command)
-        if destination is None:
-            return  # _destination already explained why
-
-        task = asyncio.create_task(self._run_warmup(entry, destination))
+        # Everything from here runs in its own task, and it MUST.
+        #
+        # `on_chat` is awaited by the telnet reader loop — the same loop that delivers `lp` and
+        # `le` responses. Anything that waits for the server has to get off that stack, or it
+        # blocks the reader from ever reading the answer it's waiting for. `!dron` shipped with
+        # exactly that deadlock: the drone lookup waited 3s inline, the listing couldn't be
+        # read during those 3s, and it always came back "no drone found".
+        task = asyncio.create_task(self._teleport(entry, command))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    async def _teleport(self, entry: PlayerListEntry, command: str) -> None:
+        key = entry.key
+        # Marked here rather than in `_run_warmup`: resolving a destination can itself take
+        # seconds (`!dron` waits for a full `le`), and spamming the command shouldn't fire off
+        # a lookup per message.
+        self._in_progress.add(key)
+        try:
+            destination = await self._destination(entry, command)
+            if destination is None:
+                return  # _destination already explained why
+            await self._run_warmup(entry, destination)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - a failed TP must not take down the bot
+            log.exception("Falló el teletransporte de %s", entry.name)
+        finally:
+            self._in_progress.discard(key)
 
     async def _destination(self, entry: PlayerListEntry, command: str) -> _Destination | None:
         if command == HOME:
@@ -288,47 +309,42 @@ class TeleportManager:
     # ── the warmup ──────────────────────────────────────────────────────────
 
     async def _run_warmup(self, entry: PlayerListEntry, destination: _Destination) -> None:
+        """Always called from `_teleport`, which owns the `_in_progress` mark and the error
+        handling. Runs in its own task — it waits on the server, so it must not sit on the
+        reader loop's stack."""
         key = entry.key
-        self._in_progress.add(key)
-        try:
-            warmup = self._cfg.teleport_warmup
-            await self._tell(entry, f"Teletransporte a {destination.label}. No te muevas...")
+        warmup = self._cfg.teleport_warmup
+        await self._tell(entry, f"Teletransporte a {destination.label}. No te muevas...")
 
-            # The "before" reading is taken BEFORE the countdown, so the countdown itself is
-            # the window we're watching. Taking it after would leave a blind second.
-            before = await self._fresh(key)
-            if before is None:
-                await self._tell(entry, "No te encuentro en el servidor. Cancelado.")
-                return
+        # The "before" reading is taken BEFORE the countdown, so the countdown itself is the
+        # window we're watching. Taking it after would leave a blind second.
+        before = await self._fresh(key)
+        if before is None:
+            await self._tell(entry, "No te encuentro en el servidor. Cancelado.")
+            return
 
-            for remaining in range(warmup, 0, -1):
-                await self._tell(entry, f"{remaining}...")
-                await asyncio.sleep(1)
+        for remaining in range(warmup, 0, -1):
+            await self._tell(entry, f"{remaining}...")
+            await asyncio.sleep(1)
 
-            await self._tell(entry, "Teleporting...")
+        await self._tell(entry, "Teleporting...")
 
-            after = await self._fresh(key)
-            if after is None:
-                await self._tell(entry, "No te encuentro en el servidor. Cancelado.")
-                return
+        after = await self._fresh(key)
+        if after is None:
+            await self._tell(entry, "No te encuentro en el servidor. Cancelado.")
+            return
 
-            if self._moved(before, after) or self._took_damage(before, after):
-                await self._tell(
-                    entry, "Teletransporte cancelado (te has movido o te han golpeado)."
-                )
-                return
-
-            await self._bus.publish(
-                TeleportPlayer(target=str(entry.entity_id), position=destination.position)
+        if self._moved(before, after) or self._took_damage(before, after):
+            await self._tell(
+                entry, "Teletransporte cancelado (te has movido o te han golpeado)."
             )
-            self._last_teleport[key] = asyncio.get_running_loop().time()
-            await self._tell(entry, f"Teletransportado a {destination.label}.")
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001 - a failed TP must not take down the bot
-            log.exception("Falló el teletransporte de %s", entry.name)
-        finally:
-            self._in_progress.discard(key)
+            return
+
+        await self._bus.publish(
+            TeleportPlayer(target=str(entry.entity_id), position=destination.position)
+        )
+        self._last_teleport[key] = asyncio.get_running_loop().time()
+        await self._tell(entry, f"Teletransportado a {destination.label}.")
 
     async def _fresh(self, key: str) -> PlayerListEntry | None:
         """Force an `lp` and wait for *this player's* line to come back.

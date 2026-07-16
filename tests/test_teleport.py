@@ -10,6 +10,8 @@ verify about it. What matters is what gets compared across it.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from sevendays_bot.bus import EventBus
@@ -359,6 +361,27 @@ async def test_death_of_an_unknown_player_is_ignored(bus, db, build):
 # jugadores — su ayuda dice que admite un entity id, pero pasarle el del dron responde
 # "Playername or entity/userid id not found." y no se mueve nada. No hay ningún comando en este
 # servidor que mueva una entidad que no sea un jugador.
+
+
+async def test_dron_does_not_block_the_caller(bus, build, collector, monkeypatch):
+    """`on_chat` lo llama —y lo espera— el bucle lector del telnet, que es el mismo que entrega
+    las respuestas de `le`. Si la búsqueda del dron se hiciera ahí mismo, el lector se quedaría
+    bloqueado esperando la respuesta que él tiene que leer: deadlock, y "no encuentro ningún
+    dron" siempre. Así se envió la primera versión."""
+    manager, server, _ = build()
+    # Una ventana larga: si la búsqueda bloqueara, se notaría de sobra.
+    monkeypatch.setattr(teleport_module, "ENTITY_LIST_WINDOW", 0.3)
+    albert = player("Albert", eid=171, pos=SPOT)
+    server.online(albert)
+    server.entities = [drone(owner=171)]
+
+    started = asyncio.get_running_loop().time()
+    await chat(bus, "!dron", entry=albert)
+    elapsed = asyncio.get_running_loop().time() - started
+
+    assert elapsed < 0.1, "on_chat ha bloqueado al lector mientras buscaba el dron"
+    await manager.drain()
+    assert collector.of(TeleportPlayer)
 
 
 async def test_dron_teleports_you_to_your_drone(bus, build, collector):
