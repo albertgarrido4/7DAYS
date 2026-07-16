@@ -60,6 +60,11 @@ class GameChatAnnouncer:
     def _days(count: int) -> str:
         return f"{count} dia" if count == 1 else f"{count} dias"
 
+    @staticmethod
+    def _faltan(count: int) -> str:
+        """Verb agreement: 'Falta 1 dia', 'Faltan 2 dias'."""
+        return f"Falta {count} dia" if count == 1 else f"Faltan {count} dias"
+
     async def _on_forecast(self, event: BloodMoonForecast) -> None:
         tag = self._tag(event.is_apocalypse)
 
@@ -72,13 +77,13 @@ class GameChatAnnouncer:
 
         if event.is_apocalypse:
             await self._blood(
-                f"{tag} Faltan {self._days(event.days_until)} para el APOCALIPSIS "
-                f"(dia {event.horde_day}). No sera una horda normal."
+                f"{tag} {self._faltan(event.days_until)} para el APOCALIPSIS "
+                f"del dia {event.horde_day}. Reforzad la base y cargad municion."
             )
             return
 
         line = (
-            f"{tag} Faltan {self._days(event.days_until)} "
+            f"{tag} {self._faltan(event.days_until)} "
             f"para la horda del dia {event.horde_day}."
         )
         # On a normal forecast, also say how far the apocalypse still is — that's the whole
@@ -124,20 +129,21 @@ class GameChatAnnouncer:
             f"{report.total_kills} zombis matados."
         )
 
+        tag = self._tag(report.apocalypse)
         if report.partial:
             await self._blood(
-                "[BLOOD MOON] (El bot se conecto con la horda empezada: recuento parcial)"
+                f"{tag} (El bot se conecto con la horda empezada: recuento parcial)"
             )
 
         ranked = [s for s in report.scores if s.kills > 0][:PODIUM]
         if not ranked:
-            await self._blood("[BLOOD MOON] Nadie mato un solo zombi.")
+            await self._blood(f"{tag} Nadie mato un solo zombi.")
             return
 
         podium = " | ".join(
             f"{i + 1}. {score.name}: {score.kills}" for i, score in enumerate(ranked)
         )
-        await self._blood(f"[BLOOD MOON] Ranking: {podium}")
+        await self._blood(f"{tag} Ranking: {podium}")
 
     async def _on_restart(self, event: ServerRestartWarning) -> None:
         if event.minutes_left <= 1:

@@ -92,18 +92,32 @@ async def chat(bus, text: str, *, entry) -> None:
 
 @pytest.fixture
 def tracker(bus, cfg, collector):
+    """Config por defecto: TODAS las hordas son apocalipsis (every_n_hordes=1)."""
     tracker = BloodMoonTracker(bus, cfg)
     tracker.register()
     return tracker
 
 
+@pytest.fixture
+def tracker_every_3(bus, collector):
+    """La cadencia sigue siendo configurable: solo cada tercera horda."""
+    tracker = BloodMoonTracker(bus, make_config(apocalypse_every_n_hordes=3))
+    tracker.register()
+    return tracker
+
+
+@pytest.mark.parametrize("day", [7, 14, 21, 28, 700])
+def test_every_horde_is_an_apocalypse_by_default(tracker, day):
+    assert tracker.is_apocalypse_day(day)
+
+
 @pytest.mark.parametrize(
     ("day", "expected"),
-    # Horda cada 7 días; apocalipsis cada 3 hordas → días 21, 42, 63.
+    # Con every_n_hordes=3 y horda cada 7 días → días 21, 42, 63.
     [(7, False), (14, False), (21, True), (28, False), (35, False), (42, True), (63, True)],
 )
-def test_every_third_horde_is_an_apocalypse(tracker, day, expected):
-    assert tracker.is_apocalypse_day(day) is expected
+def test_every_third_horde_still_works_as_a_setting(tracker_every_3, day, expected):
+    assert tracker_every_3.is_apocalypse_day(day) is expected
 
 
 def test_a_day_that_is_not_a_horde_day_is_never_an_apocalypse(tracker):
@@ -112,21 +126,36 @@ def test_a_day_that_is_not_a_horde_day_is_never_an_apocalypse(tracker):
 
 
 @pytest.mark.parametrize(("day", "expected"), [(1, 21), (20, 21), (21, 21), (22, 42), (42, 42)])
-def test_next_apocalypse_day(tracker, day, expected):
-    assert tracker.next_apocalypse_day(day) == expected
+def test_next_apocalypse_day_with_every_3(tracker_every_3, day, expected):
+    assert tracker_every_3.next_apocalypse_day(day) == expected
 
 
-async def test_a_normal_forecast_also_says_how_far_the_apocalypse_is(tracker, collector):
+async def test_a_normal_forecast_also_says_how_far_the_apocalypse_is(
+    tracker_every_3, collector
+):
+    """Solo tiene sentido con every_n_hordes > 1: con el valor por defecto (1) no existen
+    hordas "normales" y este aviso combinado no se emite nunca."""
     from sevendays_bot.domain.events import BloodMoonForecast
 
     collector.watch(BloodMoonForecast)
-    await tick(tracker, 13, 9)  # 1 día para la horda del 14, que NO es apocalipsis
+    await tick(tracker_every_3, 13, 9)  # 1 día para la horda del 14, que NO es apocalipsis
 
     [forecast] = collector.of(BloodMoonForecast)
     assert not forecast.is_apocalypse
     assert forecast.days_until == 1
     assert forecast.apocalypse_day == 21
     assert forecast.days_until_apocalypse == 8
+
+
+async def test_every_forecast_is_an_apocalypse_by_default(tracker, collector):
+    from sevendays_bot.domain.events import BloodMoonForecast
+
+    collector.watch(BloodMoonForecast)
+    await tick(tracker, 13, 9)  # 1 día para la horda del 14
+
+    [forecast] = collector.of(BloodMoonForecast)
+    assert forecast.is_apocalypse
+    assert forecast.horde_day == 14
 
 
 async def test_the_apocalypse_forecast_is_flagged(tracker, collector):
@@ -151,11 +180,11 @@ async def test_the_horde_start_and_report_carry_the_apocalypse_flag(tracker, col
     assert collector.of(BloodMoonEnded)[0].report.apocalypse
 
 
-async def test_a_normal_horde_is_not_an_apocalypse(tracker, collector):
+async def test_a_horde_off_the_cadence_is_not_an_apocalypse(tracker_every_3, collector):
     collector.watch(BloodMoonStarted)
 
-    await tick(tracker, 14, 20)
-    await tick(tracker, 14, 22)
+    await tick(tracker_every_3, 14, 20)
+    await tick(tracker_every_3, 14, 22)
 
     assert not collector.of(BloodMoonStarted)[0].is_apocalypse
 

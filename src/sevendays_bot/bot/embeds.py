@@ -49,8 +49,9 @@ def forecast(event: BloodMoonForecast) -> discord.Embed:
         embed = discord.Embed(
             title=f"☠️ APOCALIPSIS en {_days(event.days_until)}",
             description=(
-                f"El **día {event.horde_day}** no es una horda normal: "
-                f"el bot invocará zombis extra durante toda la noche."
+                f"La horda del **día {event.horde_day}** será un apocalipsis: "
+                f"zombis extra sin parar, de 22:00 a 04:00. "
+                f"Id reforzando la base y cargando munición."
             ),
             color=PURPLE,
         )

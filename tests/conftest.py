@@ -41,7 +41,7 @@ def make_config(**overrides) -> Config:
         restart_time=(9, 0),
         restart_warnings=(30, 15, 5, 1),
         apocalypse_enabled=True,
-        apocalypse_every_n_hordes=3,
+        apocalypse_every_n_hordes=1,
         apocalypse_spawn_slots=2,
         apocalypse_max_zombies=60,
         apocalypse_spawn_interval=1.0,

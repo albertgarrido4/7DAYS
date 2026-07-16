@@ -255,7 +255,9 @@ class Config:
             restart_time=_time_of_day("RESTART_TIME", "09:00"),
             restart_warnings=_int_list("RESTART_WARNINGS", "30,15,5,1"),
             apocalypse_enabled=_bool("APOCALYPSE_ENABLED", True),
-            apocalypse_every_n_hordes=_int("APOCALYPSE_EVERY_N_HORDES", 3),
+            # 1 = every blood moon is an apocalypse (the server's choice). Set to N to make
+            # only every Nth horde one (e.g. 3 → days 21, 42, 63 with a 7-day frequency).
+            apocalypse_every_n_hordes=_int("APOCALYPSE_EVERY_N_HORDES", 1),
             apocalypse_spawn_slots=_int("APOCALYPSE_SPAWN_SLOTS", 2),
             # Must be HIGHER than the server's own GamePref.MaxSpawnedZombies (60 by default),
             # or there is no headroom and the spawner silently does nothing: during a horde the
