@@ -106,6 +106,18 @@ async def test_alerts_are_not_repeated_on_every_tick(tracker, collector):
     assert len(collector.of(BloodMoonForecast)) == 1
 
 
+async def test_alerts_rearm_when_the_clock_goes_backwards(tracker, collector):
+    """`!atrasar` rebobina el reloj para posponer la horda. Los avisos de ese día ya se
+    consumieron a la ida; sin el rearme, el apocalipsis pospuesto llegaría EN SILENCIO."""
+    await tick(tracker, 7, 8)  # "esta noche hay horda"
+    assert len(collector.of(BloodMoonTonight)) == 1
+
+    await tick(tracker, 6, 6)  # el cagón de turno rebobina al día 6
+    await tick(tracker, 7, 8)  # el día 7 vuelve a llegar
+
+    assert len(collector.of(BloodMoonTonight)) == 2
+
+
 async def test_alerts_reset_for_the_next_horde(tracker, collector):
     await tick(tracker, 6, 9)
     await tick(tracker, 7, 22)

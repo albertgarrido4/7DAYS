@@ -194,7 +194,23 @@ def test_server_status():
         "Time: 60.00m FPS: 41.10 Heap: 1200.5MB Max: 1500.0MB Chunks: 500 CGO: 0 "
         "Ply: 3 Zom: 64 Ent: 70 (64) Items: 2 CO: 1 RSS: 4100.0MB"
     )
-    assert parse_line(line) == ServerStatus(players=3, zombies=64)
+    assert parse_line(line) == ServerStatus(
+        players=3,
+        zombies=64,
+        fps=41.10,
+        heap_mb=1200.5,
+        heap_max_mb=1500.0,
+        rss_mb=4100.0,
+    )
+
+
+def test_server_status_without_health_fields():
+    """A trimmed `Time:` line (a version that drops FPS/Heap/RSS) must still parse Ply/Zom."""
+    event = parse_line("Time: 60.00m Ply: 2 Zom: 5")
+    assert isinstance(event, ServerStatus)
+    assert (event.players, event.zombies) == (2, 5)
+    assert event.fps is None
+    assert event.rss_mb is None
 
 
 # ── Líneas REALES del servidor (7DTD V 3.0.0 b259, capturadas el 2026-07-13) ────────────────
@@ -243,7 +259,14 @@ def test_real_server_game_prefs():
 
 
 def test_real_server_status_line():
-    assert parse_line(REAL_STATUS) == ServerStatus(players=1, zombies=1)
+    assert parse_line(REAL_STATUS) == ServerStatus(
+        players=1,
+        zombies=1,
+        fps=19.93,
+        heap_mb=2829.9,
+        heap_max_mb=2893.9,
+        rss_mb=3989.8,
+    )
 
 
 # ── `le` (listents) ─────────────────────────────────────────────────────────

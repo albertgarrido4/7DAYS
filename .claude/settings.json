@@ -1,5 +1,6 @@
 {
   "permissions": {
+    "defaultMode": "dontAsk",
     "allow": [
       "Bash(python -m pytest:*)",
       "Bash(pytest:*)",
@@ -14,7 +15,12 @@
     ],
     "deny": [
       "Read(./.env)",
-      "Bash(git push:*)"
+      "Bash(git commit)",
+      "Bash(git commit:*)",
+      "Bash(git push)",
+      "Bash(git push:*)",
+      "Bash(git merge)",
+      "Bash(git merge:*)"
     ]
   }
 }

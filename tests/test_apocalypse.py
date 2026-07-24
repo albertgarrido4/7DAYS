@@ -412,6 +412,23 @@ async def test_the_excluded_zombies_stay_out(bus, build):
     assert set(director.catalog.values()) == {"zombieArlene"}
 
 
+async def test_exclude_matches_by_substring_so_one_token_drops_a_whole_family(bus, build):
+    """`zombieRancher` tiene que quitar también Feral/Radiated/Charged/Infernal. La exclusión
+    es por subcadena justo para no tener que enumerar cada variante."""
+    director, _ = build(apocalypse_exclude=frozenset({"zombierancher"}))
+    for i, name in enumerate([
+        "zombieRancher",
+        "zombieRancherFeral",
+        "zombieRancherRadiated",
+        "zombieRancherCharged",
+        "zombieRancherInfernal",
+        "zombieArlene",  # este NO es rancher: debe quedarse
+    ]):
+        await bus.publish(EntityType(index=300 + i, name=name))
+
+    assert set(director.catalog.values()) == {"zombieArlene"}
+
+
 async def test_an_explicit_zombie_list_narrows_the_pool(bus, build):
     director, _ = build(apocalypse_zombies=frozenset({"zombieburntradiated"}))
     await teach_catalog(bus)

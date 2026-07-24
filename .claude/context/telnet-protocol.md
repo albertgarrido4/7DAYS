@@ -69,9 +69,52 @@ Todos los comandos se envían terminados en `\r\n`.
 | `say "<msg>"` | | Mandar mensaje al chat global | ✅ `VERIFIED` |
 | `sayplayer <playername\|entityid> <msg>` | | Mensaje **privado** a un jugador | ✅ `VERIFIED` |
 | `teleportplayer <id> <x> <y> <z>` | `tele` | Teletransportar a un jugador | ✅ `VERIFIED` |
+| `settime <día> <hora> <min>` | `st` | Adelantar el reloj del mundo (`!vendedor`) | ✅ `VERIFIED` |
 | `le` | `listents` | Lista **todas** las entidades: drones, vehículos, zombis, bolsas | ✅ `VERIFIED` |
 | `spawnentityat <nombre> <x> <y> <z>` | | Invocar una entidad en un punto | ✅ `VERIFIED` |
 | `spawnentityat` (sin args) | | Lista `<índice> - <nombre>` de todas las entidades | ✅ `VERIFIED` |
+| `give <nombre\|id> <objeto> <cantidad> [calidad]` | | Dar objetos (recompensas del top 3) | ✅ `VERIFIED` |
+| `listitems <str>` | `li` | Buscar nombres de clase de objetos | ✅ `VERIFIED` |
+
+### `give` — recompensas del top 3  (`VERIFIED`)
+
+```
+give <name / entity id> <item name> <amount>
+give <name / entity id> <item name> <amount> <quality>
+```
+
+Respuesta al ejecutarlo correctamente (probado en vivo con `give 171 gunMGT3M60 1 6`):
+
+```
+Dropped item
+```
+
+> ⚠️ **`Dropped item` NO garantiza que el objeto llegue.** Probado: los `questReward*Bundle`
+> (objetos internos del sistema de misiones) responden `Dropped item` y **no materializan nada**.
+> No es un rechazo, así que tampoco dispara `CommandRejected`. **Un nombre que salga en
+> `listitems` no basta: hay que ver el objeto aparecer** antes de meterlo en `REWARDS`.
+
+> ⚠️ **Los `give` en ráfaga se pierden.** Medido contra el servidor: 3 `give` seguidos → solo 2
+> `Dropped item`. Por eso `domain/rewards.py` los espacia con `GIVE_INTERVAL` (0,5 s) en vez de
+> soltarlos de golpe.
+
+**No genera ninguna línea de chat**: el jugador no ve nada salvo el objeto aparecer. Cualquier
+aviso a los jugadores lo pone el bot por su cuenta (`Say`). Y como `Dropped item` no cae en
+`COMMAND_ERROR_MARKERS`, tampoco dispara un falso `CommandRejected`.
+
+Dos cosas más que salieron de la captura y condicionan el diseño:
+
+- **Suelta el objeto DELANTE del jugador** ("drops it in front of that player"), así que el
+  jugador tiene que estar **online y cargado**. Un ganador desconectado no puede recibirlo →
+  se guarda en `pending_rewards` y se le entrega al reconectar (`domain/rewards.py`).
+- El nombre de objeto es un **nombre de clase exacto** de `listitems` (no un id, no el nombre
+  bonito). Ej.: M60 = `gunMGT3M60`, cohetes = `ammoRocketHE`, Mega Crush = `drinkCanMegaCrush`,
+  munición 7.62 = `ammo762mmBulletBall`, vendas = `medicalFirstAidBandage`. La `calidad` solo
+  cuenta para objetos que la tienen (armas, herramientas).
+
+El nombre va **sin comillas** en la línea, así que el executor rechaza cualquier nombre que no
+sea un token alfanumérico (`is_safe_item`) — un espacio o comilla podría colar un segundo
+comando. La tabla de premios por puesto vive en `domain/rewards.py` (`REWARDS`).
 
 ### ⚠️ `spawnentityat` quiere el NOMBRE, aunque su ayuda diga lo contrario
 
@@ -268,15 +311,29 @@ Chat (from 'Steam_76561198000000000', entity id '171', to 'Global'): 'Nombre': h
 El bot **también genera** líneas de chat cuando manda `say`, con
 `from 'Server'` / entity id `-1`. Hay que filtrarlas o se produce un bucle de eco.
 
-### Línea de estado periódica  (`UNVERIFIED`)
+### Línea de estado periódica  (`VERIFIED`)
+
+El servidor la emite solo, por su cuenta (no la pedimos con ningún comando):
 
 ```
-Time: 60.00m FPS: 45.30 Heap: 1234.5MB Max: 1500.0MB Chunks: 500 CGO: 0 Ply: 2 Zom: 48 Ent: 55 (48) Items: 3 CO: 1 RSS: 4000.0MB
+Time: 501.30m FPS: 19.93 Heap: 2829.9MB Max: 2893.9MB Chunks: 234 CGO: 43 Ply: 1 Zom: 1 Ent: 58 (60) Items: 53 CO: 1 RSS: 3989.8MB
 ```
 
-`Zom: N` = zombis vivos en el mundo. **Solo se usa como señal de corroboración** para
-detectar el pico de la horda; la detección primaria es por hora de juego. No construyas
-lógica crítica sobre esta línea sin verificarla.
+Dos usos, muy distintos:
+
+- **`Ply` / `Zom`** = jugadores y zombis vivos en el mundo. **Solo señal de corroboración** para
+  detectar el pico de la horda; la detección primaria es por hora de juego (decisión D2). No
+  construyas lógica crítica sobre esta línea.
+- **`FPS` / `Heap` / `Max` / `RSS`** = salud del **proceso** del juego. Los usa
+  `domain/monitor.py` para sacar un resumen al terminal cada `MONITOR_INTERVAL` segundos. Como
+  el bot corre fuera de la máquina del servidor, esto es lo único que el telnet deja ver del
+  hardware: **`RSS`** (memoria residente ≈ RAM en uso), **`FPS`** (proxy de carga de CPU: baja
+  cuando el server ahoga) y **`Heap/Max`** (heap de Mono; una subida sostenida huele a fuga).
+  La CPU% y la RAM total del **equipo** NO están: eso necesitaría un agente en la propia máquina.
+
+Cada campo de salud se busca con su propio regex, así que una versión que quite alguno
+simplemente lo deja en `None` (el monitor imprime "—"). La línea literal está congelada en
+`REAL_STATUS` (`tests/test_parser.py`).
 
 ## Cómo verificar todo esto contra el servidor real
 

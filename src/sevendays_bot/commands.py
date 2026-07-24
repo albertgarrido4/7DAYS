@@ -53,6 +53,20 @@ class TeleportPlayer:
 
 
 @dataclass(frozen=True, slots=True)
+class SetGameTime:
+    """Advance the world clock (`settime <day> <hour> <minute>`).
+
+    This changes time for EVERYONE on the server — crops, quests, bedroll expiry, and most
+    importantly the blood moon schedule. Whoever publishes this is responsible for having
+    checked that the jump doesn't skip a horde night; the executor just sends it.
+    """
+
+    day: int
+    hour: int
+    minute: int
+
+
+@dataclass(frozen=True, slots=True)
 class SpawnZombie:
     """Spawn one zombie at a position, during an apocalypse horde.
 
@@ -68,6 +82,26 @@ class SpawnZombie:
     position: Position
     index: int
     name: str
+
+
+@dataclass(frozen=True, slots=True)
+class GiveItem:
+    """Drop an item in front of a player (`give <target> <item> <amount> [quality]`).
+
+    Verified against the server: `give` DROPS the item at the player's feet, so the target must
+    be online and loaded — an offline target is the caller's problem, not the executor's.
+
+    `item` is an exact item class name from `listitems` (e.g. `gunMGT3M60`). The executor
+    refuses anything that isn't a bare alphanumeric token, so a stray name can't inject a
+    console command.
+    """
+
+    target: str
+    """Entity id of the player. Resolved at give-time — entity ids are only session-stable."""
+    item: str
+    count: int
+    quality: int | None = None
+    """Only meaningful for items that have a quality (weapons, tools). Omitted when None."""
 
 
 @dataclass(frozen=True, slots=True)

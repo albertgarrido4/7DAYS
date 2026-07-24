@@ -6,9 +6,14 @@ from __future__ import annotations
 import pytest
 
 from sevendays_bot.bus import EventBus
-from sevendays_bot.commands import PrivateMessage, Say, SpawnZombie
+from sevendays_bot.commands import GiveItem, PrivateMessage, Say, SetGameTime, SpawnZombie
 from sevendays_bot.models import Position
-from sevendays_bot.telnet.executor import SAY_MAX_LENGTH, colourise, sanitise_say
+from sevendays_bot.telnet.executor import (
+    SAY_MAX_LENGTH,
+    colourise,
+    is_safe_item,
+    sanitise_say,
+)
 
 from .conftest import make_config
 
@@ -50,6 +55,51 @@ async def test_say_goes_out_coloured(executor):
     bus, client = executor()
     await bus.publish(Say(text="La horda ha empezado", color="FF0000"))
     assert client.sent == ['say "[FF0000]La horda ha empezado[-]"']
+
+
+async def test_set_game_time_uses_settime(executor):
+    """`settime <dia> <hora> <minuto>` — verificado a mano forzando hordas con `st`."""
+    bus, client = executor()
+    await bus.publish(SetGameTime(day=300, hour=6, minute=0))
+    assert client.sent == ["settime 300 6 0"]
+
+
+# ── give ─────────────────────────────────────────────────────────────────────
+
+
+async def test_give_item_uses_give(executor):
+    """`give <target> <item> <amount>` — verificado contra V 3.0.1."""
+    bus, client = executor()
+    await bus.publish(GiveItem(target="171", item="ammoRocketHE", count=20))
+    assert client.sent == ["give 171 ammoRocketHE 20"]
+
+
+async def test_give_item_appends_quality_when_present(executor):
+    """La calidad solo la tienen armas/herramientas: se añade al final, no va en la plantilla."""
+    bus, client = executor()
+    await bus.publish(GiveItem(target="171", item="gunMGT3M60", count=1, quality=6))
+    assert client.sent == ["give 171 gunMGT3M60 1 6"]
+
+
+async def test_give_item_refuses_an_unsafe_item_name(executor):
+    """El nombre va sin comillas: un espacio o comilla podría colar un segundo comando."""
+    bus, client = executor()
+    await bus.publish(GiveItem(target="171", item='x" ; ban 171 ; "', count=1))
+    assert client.sent == []
+
+
+@pytest.mark.parametrize(
+    ("item", "safe"),
+    [
+        ("gunMGT3M60", True),
+        ("ammo762mmBulletBall", True),
+        ("drink Can", False),
+        ('gun"', False),
+        ("", False),
+    ],
+)
+def test_is_safe_item(item, safe):
+    assert is_safe_item(item) is safe
 
 
 # ── mensajes privados ───────────────────────────────────────────────────────

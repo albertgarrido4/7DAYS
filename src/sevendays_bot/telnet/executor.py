@@ -7,13 +7,16 @@ publishes an intent and stays testable.
 from __future__ import annotations
 
 import logging
+import re
 
 from ..bus import EventBus
 from ..commands import (
+    GiveItem,
     PrivateMessage,
     RequestEntityList,
     RequestPlayerList,
     Say,
+    SetGameTime,
     SpawnZombie,
     TeleportPlayer,
 )
@@ -24,6 +27,14 @@ log = logging.getLogger(__name__)
 
 SAY_MAX_LENGTH = 200
 ZOMBIE_PREFIX = "zombie"
+
+# Item class names are bare tokens (`gunMGT3M60`, `ammo762mmBulletBall`). Anything outside this
+# set — a space, a quote — could break out of the `give` argument and run as a console command.
+SAFE_ITEM_RE = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def is_safe_item(item: str) -> bool:
+    return bool(SAFE_ITEM_RE.match(item.strip()))
 
 
 def is_zombie(entity: str) -> bool:
@@ -70,6 +81,8 @@ class TelnetExecutor:
         self._bus.subscribe(Say, self._on_say)
         self._bus.subscribe(PrivateMessage, self._on_private_message)
         self._bus.subscribe(TeleportPlayer, self._on_teleport)
+        self._bus.subscribe(SetGameTime, self._on_set_game_time)
+        self._bus.subscribe(GiveItem, self._on_give_item)
         self._bus.subscribe(SpawnZombie, self._on_spawn_zombie)
         self._bus.subscribe(RequestPlayerList, self._on_request_players)
         self._bus.subscribe(RequestEntityList, self._on_request_entities)
@@ -112,6 +125,30 @@ class TelnetExecutor:
             f"teleportplayer {command.target} "
             f"{round(pos.x)} {round(pos.y)} {round(pos.z)}"
         )
+
+    async def _on_set_game_time(self, command: SetGameTime) -> None:
+        log.info(
+            "Adelantando el reloj del mundo a dia %d, %02d:%02d",
+            command.day, command.hour, command.minute,
+        )
+        await self._write(f"settime {command.day} {command.hour} {command.minute}")
+
+    async def _on_give_item(self, command: GiveItem) -> None:
+        if not is_safe_item(command.item):
+            # Refuse rather than send: the item name goes onto the command line unquoted, so a
+            # name with a space or quote could tack on a second console command.
+            log.error("Nombre de objeto no seguro, bloqueado: %r", command.item)
+            return
+
+        # `give_command` is a template so the base command can be overridden per server/mod;
+        # quality is optional (only weapons/tools have it) so it's appended, not templated.
+        line = self._cfg.give_command.format(
+            target=command.target, item=command.item, count=command.count
+        )
+        if command.quality is not None:
+            line += f" {command.quality}"
+        log.info("Dando %dx %s a %s", command.count, command.item, command.target)
+        await self._write(line)
 
     async def _on_spawn_zombie(self, command: SpawnZombie) -> None:
         if not is_zombie(command.name):

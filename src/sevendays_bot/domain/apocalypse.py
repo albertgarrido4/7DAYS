@@ -100,11 +100,13 @@ class ApocalypseDirector:
         """
         if not entity.is_zombie:
             return
-        if excluded := self._cfg.apocalypse_exclude:
-            if entity.name.casefold() in excluded:
-                return
+        name = entity.name.casefold()
+        # Substring match, so one exclude token kills a whole family: `zombieRancher` drops
+        # zombieRancher, zombieRancherFeral, ...Radiated, ...Charged, ...Infernal at once.
+        if any(token in name for token in self._cfg.apocalypse_exclude):
+            return
         if allowed := self._cfg.apocalypse_zombies:
-            if entity.name.casefold() not in allowed:
+            if name not in allowed:
                 return
         self._catalog[entity.index] = entity.name
         if len(self._catalog) == 1:

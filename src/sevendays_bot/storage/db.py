@@ -14,7 +14,7 @@ from pathlib import Path
 import aiosqlite
 
 from ..domain.stats import HordeReport
-from ..models import PlayerStats, Position
+from ..models import PlayerStats, Position, RewardItem
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +82,22 @@ CREATE TABLE IF NOT EXISTS deaths (
     x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
     died_at     TEXT NOT NULL
 );
+
+-- Blood-moon rewards owed to a player who was offline when the horde ended. `give` drops the
+-- item at the player's feet, so it can only be handed over while they're online — these wait
+-- here and are delivered on their next join. Persisted so a bot restart doesn't lose them.
+CREATE TABLE IF NOT EXISTS pending_rewards (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_key  TEXT    NOT NULL,
+    player_name TEXT    NOT NULL,
+    item        TEXT    NOT NULL,
+    count       INTEGER NOT NULL,
+    quality     INTEGER,
+    horde_day   INTEGER NOT NULL,
+    created_at  TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pending_player ON pending_rewards(player_key);
 """
 
 
@@ -179,6 +195,36 @@ class Database:
         return {
             row[0]: Position(x=row[1], y=row[2], z=row[3]) for row in await cursor.fetchall()
         }
+
+    # ── pending blood-moon rewards ──────────────────────────────────────────
+
+    async def add_pending_rewards(
+        self, key: str, name: str, horde_day: int, items: Sequence[RewardItem]
+    ) -> None:
+        if not items:
+            return
+        await self._conn.executemany(
+            "INSERT INTO pending_rewards"
+            " (player_key, player_name, item, count, quality, horde_day, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, datetime('now'))",
+            [(key, name, r.item, r.count, r.quality, horde_day) for r in items],
+        )
+        await self._conn.commit()
+
+    async def get_pending_rewards(self, key: str) -> list[RewardItem]:
+        cursor = await self._conn.execute(
+            "SELECT item, count, quality FROM pending_rewards WHERE player_key = ?"
+            " ORDER BY id",
+            (key,),
+        )
+        return [
+            RewardItem(item=row[0], count=row[1], quality=row[2])
+            for row in await cursor.fetchall()
+        ]
+
+    async def clear_pending_rewards(self, key: str) -> None:
+        await self._conn.execute("DELETE FROM pending_rewards WHERE player_key = ?", (key,))
+        await self._conn.commit()
 
     # ── all-time player stats ───────────────────────────────────────────────
 

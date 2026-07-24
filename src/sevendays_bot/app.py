@@ -10,9 +10,12 @@ from .bus import EventBus
 from .config import Config
 from .domain.apocalypse import ApocalypseDirector
 from .domain.bloodmoon import BloodMoonTracker
+from .domain.monitor import ServerMonitor
 from .domain.players import PlayerStatsTracker
 from .domain.restart import RestartAnnouncer
+from .domain.rewards import RewardManager
 from .domain.teleport import TeleportManager
+from .domain.timeskip import TimeSkipManager
 from .game.chat import GameChatAnnouncer
 from .game.stats import StatsAnnouncer
 from .game.welcome import WelcomeAnnouncer
@@ -70,7 +73,21 @@ async def main() -> None:
     apocalypse = ApocalypseDirector(bus, cfg, db, registry=tracker.registry)
     apocalypse.register()
 
+    rewards = RewardManager(bus, cfg, db)
+    rewards.register()
+
+    timeskip = TimeSkipManager(
+        bus, cfg,
+        registry=tracker.registry,
+        is_bloodmoon_active=lambda: tracker.is_active,
+        is_horde_day=tracker.is_horde_day,
+    )
+    timeskip.register()
+
     restarts = RestartAnnouncer(bus, cfg)
+
+    monitor = ServerMonitor(bus, cfg)
+    monitor.register()
 
     # ── outputs ─────────────────────────────────────────────────────────────
     game_chat = GameChatAnnouncer(bus, cfg)
@@ -100,6 +117,7 @@ async def main() -> None:
         asyncio.create_task(telnet.run(), name="telnet"),
         asyncio.create_task(poller.run(), name="poller"),
         asyncio.create_task(restarts.run(), name="restarts"),
+        asyncio.create_task(monitor.run(), name="monitor"),
         asyncio.create_task(stats_announcer.run(), name="stats"),
         asyncio.create_task(flush_stats_forever(), name="stats-flush"),
         asyncio.create_task(publisher.run(), name="discord"),

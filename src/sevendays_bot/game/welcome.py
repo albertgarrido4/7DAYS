@@ -30,7 +30,7 @@ WELCOME_MESSAGES: tuple[str, ...] = (
     "Bienvenido {name}. Recuerda: los zombis corren como negros.",
     "{name} se une a la partida. Un superviviente más para la horda.",
     "Atención: {name} acaba de entrar. Escondan la comida.",
-    "Bienvenido {name}. Escribe !tp para ver los comandos disponibles.",
+    "Bienvenido {name}. Escribe !help para ver los comandos disponibles.",
     "{name} ha entrado al servidor. Suerte ahí fuera.",
 
     "Ya era hora, {name}. Hay piedra que picar.",

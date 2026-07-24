@@ -158,13 +158,28 @@ class ChatMessage:
 
 @dataclass(frozen=True, slots=True)
 class ServerStatus:
-    """Periodic `Time: ... Ply: N Zom: N` line.
+    """Periodic `Time: ... FPS: F Heap: H Max: M ... Ply: N Zom: N ... RSS: R` line.
 
-    UNVERIFIED format — corroboration only, never a trigger. See decision D2.
+    `players`/`zombies` are corroboration only, never a trigger (decision D2). The health
+    fields below are what the daily hardware monitor (`domain/monitor.py`) logs: with the bot
+    running off-box, the telnet can't see the machine's CPU or total RAM, so this line is the
+    only window onto how the game *process* is coping.
+
+    The format is VERIFIED against 7DTD V 3.0.0 b259 (see REAL_STATUS in tests/test_parser.py).
+    Every health field is optional: a version that drops one just yields None, and the monitor
+    prints "—" for it rather than breaking.
     """
 
     players: int
     zombies: int
+    fps: float | None = None
+    """Server tick rate. The only CPU-load signal the telnet gives: low FPS = the box is choking."""
+    heap_mb: float | None = None
+    """Mono managed heap in use. A steady climb across reports is the fingerprint of a leak."""
+    heap_max_mb: float | None = None
+    """Mono heap ceiling."""
+    rss_mb: float | None = None
+    """Resident memory of the game process — the closest thing to "RAM used" we can see."""
 
 
 @dataclass(frozen=True, slots=True)

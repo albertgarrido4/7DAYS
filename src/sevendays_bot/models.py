@@ -11,6 +11,20 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
+class RewardItem:
+    """One line of a blood-moon reward: an item and how many.
+
+    `quality` is only meaningful for items that have one (weapons, tools) and is None otherwise.
+    Shared here because the reward table (`domain/rewards.py`), the DB and the outbound command
+    all speak in these.
+    """
+
+    item: str
+    count: int
+    quality: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Position:
     x: float
     y: float

@@ -71,10 +71,12 @@ def _int_list(name: str, default: str) -> tuple[int, ...]:
     return tuple(sorted(values, reverse=True))
 
 
-# Kept out of the spawn pool by default:
+# Kept out of the spawn pool by default. Matched as substrings (see apocalypse.on_entity_type),
+# so `zombieRancher` also excludes every Feral/Radiated/Charged/Infernal rancher variant.
 #   zombieScreamer   — calls in more zombies, which fights our own headcount cap
 #   zombieDemolition — one mistake and there's no base left
-DEFAULT_EXCLUDED = "zombieScreamer,zombieDemolition"
+#   zombieRancher    — todos los ranchers, por petición: demasiado castigo en el apocalipsis
+DEFAULT_EXCLUDED = "zombieScreamer,zombieDemolition,zombieRancher"
 
 
 def _zombie_filter(name: str) -> frozenset[str]:
@@ -149,6 +151,9 @@ class Config:
     welcome_enabled: bool
     welcome_delay: float
 
+    monitor_enabled: bool
+    monitor_interval: int
+
     stats_enabled: bool
     stats_interval: int
     stats_flush_interval: int
@@ -174,6 +179,11 @@ class Config:
     apocalypse_zombies: frozenset[str]
     apocalypse_exclude: frozenset[str]
     apocalypse_admins: frozenset[str]
+
+    timeskip_enabled: bool
+
+    rewards_enabled: bool
+    give_command: str
 
     teleport_enabled: bool
     teleport_warmup: int
@@ -233,6 +243,11 @@ class Config:
             # The client's chat isn't ready the instant the server logs the join; a greeting
             # fired at t=0 can land before the player can see it.
             welcome_delay=_float("WELCOME_DELAY", 5.0),
+            monitor_enabled=_bool("MONITOR_ENABLED", True),
+            # 10 min. The bot runs off-box, so this reports the game PROCESS (RSS/FPS/Heap from
+            # the server's `Time:` line), not the machine's CPU/RAM — those need an agent on the
+            # server itself, which is out of the telnet's reach.
+            monitor_interval=_int("MONITOR_INTERVAL", 600),
             stats_enabled=_bool("STATS_ENABLED", True),
             # 10 min. Con 6 estadísticas en la rotación, la rueda completa da la vuelta en una
             # hora: suficiente para que no canse.
@@ -279,6 +294,15 @@ class Config:
             apocalypse_zombies=_zombie_filter("APOCALYPSE_ZOMBIES"),
             apocalypse_exclude=_lower_set("APOCALYPSE_EXCLUDE", DEFAULT_EXCLUDED),
             apocalypse_admins=_lower_set("APOCALYPSE_ADMINS"),
+            # !vendedor and !atrasar. One switch and ONE shared cooldown for both: they are
+            # the same dangerous thing (moving time for everyone), and alternating them must
+            # not dodge the throttle. Unthrottled, each use burns most of an in-game day.
+            timeskip_enabled=_bool("TIMESKIP_ENABLED", True),
+            rewards_enabled=_bool("REWARDS_ENABLED", True),
+            # `give <target> <item> <amount>` — verified against the server. The item list lives
+            # in code (domain/rewards.py REWARDS); only the base command is templated here, so a
+            # mod that renames `give` can be accommodated. Quality is appended by the executor.
+            give_command=os.getenv("GIVE_COMMAND", "give {target} {item} {count}").strip(),
             teleport_enabled=_bool("TELEPORT_ENABLED", True),
             teleport_warmup=_int("TELEPORT_WARMUP", 5),
             teleport_tolerance=_float("TELEPORT_TOLERANCE", 0.5),

@@ -89,6 +89,7 @@ class BloodMoonTracker:
         self._horde_day: int | None = None
         self._stats: HordeStats | None = None
         self._seen_clock = False
+        self._last_time: GameTime | None = None
         self._live_zombies: int | None = None
 
         # Announcements already made for the upcoming horde. Every alert is emitted exactly
@@ -122,6 +123,18 @@ class BloodMoonTracker:
     async def on_game_time(self, now: GameTime) -> None:
         cold_start = not self._seen_clock
         self._seen_clock = True
+
+        # Game time is monotonic — except when `!atrasar` rewinds it. The once-per-horde
+        # announcement set was consumed on the way forward, so without re-arming it the
+        # postponed apocalypse would arrive silently: no "esta noche", no "1 hora", nothing.
+        if self._last_time is not None and now.total_minutes < self._last_time.total_minutes:
+            log.info(
+                "El reloj ha retrocedido (%s -> %s): se rearman los avisos de horda.",
+                self._last_time, now,
+            )
+            self._announced.clear()
+            self._target_day = None
+        self._last_time = now
 
         if self.state is State.ACTIVE:
             if not self._still_in_horde(now):

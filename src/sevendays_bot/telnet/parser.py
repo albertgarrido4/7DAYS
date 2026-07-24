@@ -91,8 +91,17 @@ CHAT_RE = re.compile(
     r"\s*'(?P<name>.*)':\s?(?P<text>.*)$"
 )
 
-# UNVERIFIED. Corroboration only — never drives a state transition. See decision D2.
+# `Ply`/`Zom` are corroboration only — never drive a state transition (decision D2). They also
+# gate whether we emit a ServerStatus at all; the health fields below are optional extras.
 STATUS_RE = re.compile(r"\bPly:\s*(\d+).*?\bZom:\s*(\d+)")
+
+# Health fields of the same `Time:` line, each searched independently so a missing one just
+# comes back None. VERIFIED against 7DTD V 3.0.0 b259 (REAL_STATUS in tests/test_parser.py):
+#   Time: 501.30m FPS: 19.93 Heap: 2829.9MB Max: 2893.9MB ... RSS: 3989.8MB
+STATUS_FPS_RE = re.compile(r"\bFPS:\s*([\d.]+)", re.IGNORECASE)
+STATUS_HEAP_RE = re.compile(r"\bHeap:\s*([\d.]+)\s*MB", re.IGNORECASE)
+STATUS_HEAP_MAX_RE = re.compile(r"\bMax:\s*([\d.]+)\s*MB", re.IGNORECASE)
+STATUS_RSS_RE = re.compile(r"\bRSS:\s*([\d.]+)\s*MB", re.IGNORECASE)
 
 # `spawnentityat` with no arguments prints the known entity classes, one per line:
 #   `131 - zombieWightRadiated`
@@ -111,6 +120,15 @@ def _to_int(raw: str | None) -> int | None:
         return None
     try:
         return int(raw.strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _search_float(pattern: re.Pattern[str], body: str) -> float | None:
+    if not (match := pattern.search(body)):
+        return None
+    try:
+        return float(match.group(1))
     except (TypeError, ValueError):
         return None
 
@@ -246,7 +264,14 @@ def parse_line(line: str) -> Event | None:
 
         if body.startswith("Time:"):
             if m := STATUS_RE.search(body):
-                return ServerStatus(players=int(m.group(1)), zombies=int(m.group(2)))
+                return ServerStatus(
+                    players=int(m.group(1)),
+                    zombies=int(m.group(2)),
+                    fps=_search_float(STATUS_FPS_RE, body),
+                    heap_mb=_search_float(STATUS_HEAP_RE, body),
+                    heap_max_mb=_search_float(STATUS_HEAP_MAX_RE, body),
+                    rss_mb=_search_float(STATUS_RSS_RE, body),
+                )
             return None
 
         return None

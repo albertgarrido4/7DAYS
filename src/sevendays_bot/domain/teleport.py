@@ -35,9 +35,22 @@ SETHOME = "!sethome"
 HOME = "!home"
 BACK = "!back"
 DRONE = "!dron"
-HELP = "!tp"
+HELP = "!help"
+HELP_LEGACY = "!tp"  # the old name; kept as an alias so muscle memory doesn't break
 
-COMMANDS = {SETHOME, HOME, BACK, DRONE, HELP}
+COMMANDS = {SETHOME, HOME, BACK, DRONE, HELP, HELP_LEGACY}
+
+# Each line must fit in one `say` (sanitise_say truncates at 200 chars) — that's why the help
+# is several short messages instead of one long one.
+HELP_LINES = (
+    "Comandos del bot:",
+    "!sethome guarda tu casa · !home te lleva a ella · !back a tu ultima muerte "
+    "· !dron te lleva con tu dron",
+    "!vendedor salta al proximo dia 06:00 (reset de la tienda) · !atrasar retrasa un dia "
+    "(solo en dia de horda, para cobardes)",
+    "!stats suelta una estadistica · !apocalipsis1 / !apocalipsis2 fijan los puntos de "
+    "spawn del apocalipsis",
+)
 
 # How long we'll wait for a fresh `lp` response before giving up on the position check.
 FRESH_TIMEOUT = 6.0
@@ -150,12 +163,9 @@ class TeleportManager:
             log.debug("Comando %s de %s ignorado: no está en lp", command, message.sender)
             return
 
-        if command == HELP:
-            await self._tell(
-                entry,
-                "!sethome guarda tu casa · !home te lleva a ella · !back a tu última muerte "
-                "· !dron te lleva con tu dron",
-            )
+        if command in (HELP, HELP_LEGACY):
+            for line in HELP_LINES:
+                await self._tell(entry, line)
             return
         if command == SETHOME:
             await self._set_home(entry)

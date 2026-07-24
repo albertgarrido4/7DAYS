@@ -7,12 +7,19 @@ parsea el stream de logs y actúa sobre dos salidas: **Discord** y el **chat del
 |---|---|---|
 | Avisos de Blood Moon (faltan N días → esta noche → 1 hora → ¡empezó!) | ✅ embed | ✅ texto (rojo) |
 | Informe post-horda con ranking de kills | ✅ embed completo | ✅ podio (top 3) |
+| Recompensas de objetos al top 3 de cada horda (`give`) | — | ✅ + guardado si offline |
 | Aviso de reinicio diario (09:00, hora real) | ✅ embed | ✅ texto |
 | Estadísticas rotativas cada 30 min + hitos de kills | — | ✅ |
 | Bienvenida aleatoria al entrar | — | ✅ |
 | `!sethome` / `!home` / `!back` / `!dron` | — | ✅ privado, con countdown |
+| `!vendedor` (reset tienda) / `!atrasar` (posponer horda) / `!help` | — | ✅ |
 
 El bot **avisa** del reinicio pero **no lo ejecuta** (decisión D9).
+
+Además saca al **terminal** (ni Discord ni chat) un resumen de salud del proceso del juego cada
+`MONITOR_INTERVAL` (10 min): RSS (≈ RAM en uso), FPS (proxy de CPU) y heap de Mono, leídos de la
+línea `Time:` del servidor (`domain/monitor.py`). El bot corre **fuera** de la máquina del
+servidor, así que la CPU% y la RAM total del equipo no son visibles por telnet.
 
 ## Stack
 
