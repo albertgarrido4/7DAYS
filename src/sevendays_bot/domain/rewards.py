@@ -37,9 +37,9 @@ log = logging.getLogger(__name__)
 # alone is NOT enough (some questReward*Bundle items report "Dropped item" and give nothing).
 # Edit freely; `quality` only matters for items that have one (weapons, tools, armour).
 REWARDS: dict[int, list[RewardItem]] = {
-    1: [RewardItem("thrownGrenadeNukeAdmin", 20), RewardItem("ammoBundle762mmBulletBall", 5)],
-    2: [RewardItem("ammoRocketFrag", 20), RewardItem("ammoRocketHE", 20)],
-    3: [RewardItem("questRewardT4FoodBundle", 1), RewardItem("drinkCanMegaCrush", 10)],
+    1: [RewardItem("thrownGrenadeNukeAdmin", 50), RewardItem("ammoBundle762mmBulletBall", 10)],
+    2: [RewardItem("ammoRocketFrag", 40), RewardItem("ammoRocketHE", 40)],
+    3: [RewardItem("questRewardT4FoodBundle", 1), RewardItem("drinkCanMegaCrush", 20)],
 }
 
 # Given to a player every time they cross a kill milestone (each STATS_MILESTONE_STEP zombies,
@@ -48,6 +48,7 @@ MILESTONE_REWARD: list[RewardItem] = [
     RewardItem("ammoBundle762mmBulletBall", 5),
     RewardItem("drinkCanMegaCrush", 10),
     RewardItem("questRewardT3FoodBundle", 1),
+    RewardItem("ammoRocketFrag", 20),
 ]
 
 # Friendly names for the chat announcement only — the class names are ugly. Falls back to the

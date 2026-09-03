@@ -17,6 +17,7 @@ from ..commands import (
     RequestPlayerList,
     Say,
     SetGameTime,
+    SpawnSupply,
     SpawnZombie,
     TeleportPlayer,
 )
@@ -84,6 +85,7 @@ class TelnetExecutor:
         self._bus.subscribe(SetGameTime, self._on_set_game_time)
         self._bus.subscribe(GiveItem, self._on_give_item)
         self._bus.subscribe(SpawnZombie, self._on_spawn_zombie)
+        self._bus.subscribe(SpawnSupply, self._on_spawn_supply)
         self._bus.subscribe(RequestPlayerList, self._on_request_players)
         self._bus.subscribe(RequestEntityList, self._on_request_entities)
 
@@ -174,6 +176,20 @@ class TelnetExecutor:
                 x=round(pos.x),
                 y=round(pos.y),
                 z=round(pos.z),
+            )
+        )
+
+    async def _on_spawn_supply(self, command: SpawnSupply) -> None:
+        entity = self._cfg.apocalypse_supply_entity
+        if not is_safe_item(entity):
+            # Same guard as give: the name goes on the command line unquoted.
+            log.error("Nombre de suministro no seguro, bloqueado: %r", entity)
+            return
+        pos = command.position
+        log.info("Soltando suministro %s en %s", entity, pos)
+        await self._write(
+            self._cfg.apocalypse_spawn_command.format(
+                entity=entity, index=0, x=round(pos.x), y=round(pos.y), z=round(pos.z)
             )
         )
 

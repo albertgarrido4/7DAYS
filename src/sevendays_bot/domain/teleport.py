@@ -98,6 +98,12 @@ class TeleportManager:
         self._collecting_entities = False
 
     def register(self) -> None:
+        # Short-circuit the whole manager, not just the chat commands. Otherwise a "disabled"
+        # teleport system still records every death position to the DB — pointless writes, and
+        # a flag that doesn't mean what it says.
+        if not self._cfg.teleport_enabled:
+            log.info("Teleports desactivados: !sethome / !home / !back / !dron / !help.")
+            return
         self._bus.subscribe(ChatMessage, self.on_chat)
         self._bus.subscribe(PlayerListEntry, self.on_player_entry)
         self._bus.subscribe(EntityListEntry, self.on_entity_entry)

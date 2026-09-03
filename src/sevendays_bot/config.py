@@ -73,10 +73,23 @@ def _int_list(name: str, default: str) -> tuple[int, ...]:
 
 # Kept out of the spawn pool by default. Matched as substrings (see apocalypse.on_entity_type),
 # so `zombieRancher` also excludes every Feral/Radiated/Charged/Infernal rancher variant.
-#   zombieScreamer   — calls in more zombies, which fights our own headcount cap
-#   zombieDemolition — one mistake and there's no base left
-#   zombieRancher    — todos los ranchers, por petición: demasiado castigo en el apocalipsis
-DEFAULT_EXCLUDED = "zombieScreamer,zombieDemolition,zombieRancher"
+#   zombieRancher — the one that releases bee swarms (animalBeeSwarm) on death. Excluded by
+#                   request; it was the only class the server owner ever asked to keep out.
+# Screamers and demolishers used to be here too and were deliberately let back in:
+#   - a screamer spawned by `spawnentityat` does NOT call in a horde of its own, so it never
+#     competed with our headcount cap the way the original comment assumed;
+#   - the demolisher is destructive on purpose — that is the point of the apocalypse.
+DEFAULT_EXCLUDED = "zombieRancher"
+
+# Entities added to the pool by EXACT name, on top of everything called `zombie*`. The zombie
+# animals are all `animalZombie*`, so the prefix rule misses them; the dire wolf isn't undead at
+# all. Exact matching is deliberate — the same catalog holds traders, vehicles and Twitch loot
+# crates, and a substring rule here would eventually spawn one of those into a horde.
+#   animalZombieBear — the zombie bear, by request
+#   animalDireWolf   — a living animal, not a zombie, also by request
+# Other spawnable options seen on V 3.2.0: animalZombieDog, animalZombieBoar,
+# animalZombieVulture, animalZombieVultureRadiated (the vultures FLY over ground defences).
+DEFAULT_EXTRA_ENTITIES = "animalZombieBear,animalDireWolf"
 
 
 def _zombie_filter(name: str) -> frozenset[str]:
@@ -178,7 +191,11 @@ class Config:
     apocalypse_catalog_command: str
     apocalypse_zombies: frozenset[str]
     apocalypse_exclude: frozenset[str]
+    apocalypse_extra_entities: frozenset[str]
     apocalypse_admins: frozenset[str]
+    apocalypse_supply_enabled: bool
+    apocalypse_supply_entity: str
+    apocalypse_test_enabled: bool
 
     timeskip_enabled: bool
 
@@ -293,7 +310,19 @@ class Config:
             ).strip(),
             apocalypse_zombies=_zombie_filter("APOCALYPSE_ZOMBIES"),
             apocalypse_exclude=_lower_set("APOCALYPSE_EXCLUDE", DEFAULT_EXCLUDED),
+            apocalypse_extra_entities=_lower_set(
+                "APOCALYPSE_EXTRA_ENTITIES", DEFAULT_EXTRA_ENTITIES
+            ),
             apocalypse_admins=_lower_set("APOCALYPSE_ADMINS"),
+            # A supply crate at each spawn point when the apocalypse ends (when the ranking
+            # posts). `sc_General` is verified; note it despawns after a few seconds.
+            apocalypse_supply_enabled=_bool("APOCALYPSE_SUPPLY_ENABLED", True),
+            apocalypse_supply_entity=os.getenv(
+                "APOCALYPSE_SUPPLY_ENTITY", "sc_General"
+            ).strip(),
+            # `!apocalipsistest` spawns a real zombie on demand. Handy while setting things up,
+            # but it's the one apocalypse command that acts on the world — separate switch.
+            apocalypse_test_enabled=_bool("APOCALYPSE_TEST_ENABLED", True),
             # !vendedor and !atrasar. One switch and ONE shared cooldown for both: they are
             # the same dangerous thing (moving time for everyone), and alternating them must
             # not dodge the throttle. Unthrottled, each use burns most of an in-game day.

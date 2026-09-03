@@ -15,7 +15,7 @@ import pytest
 from sevendays_bot.commands import GiveItem, PrivateMessage, RequestPlayerList, Say
 from sevendays_bot.domain import rewards as rewards_module
 from sevendays_bot.domain.events import BloodMoonEnded, KillMilestone
-from sevendays_bot.domain.rewards import MILESTONE_REWARD, RewardManager
+from sevendays_bot.domain.rewards import MILESTONE_REWARD, REWARDS, RewardManager
 from sevendays_bot.domain.stats import HordeReport, PlayerScore
 from sevendays_bot.storage.db import Database
 from sevendays_bot.telnet.events import PlayerJoined
@@ -97,15 +97,11 @@ async def test_top3_online_get_their_rank_rewards(bus, db, build, collector):
     await manager.drain()
 
     gifts = by_target(collector)
-    # 1º Albert (eid 1): 20 granadas nucleares + 5 cajas de 7.62
-    assert ("thrownGrenadeNukeAdmin", 20, None) in gifts["1"]
-    assert ("ammoBundle762mmBulletBall", 5, None) in gifts["1"]
-    # 2º Marta: cohetes Frag + cohetes HE
-    assert ("ammoRocketFrag", 20, None) in gifts["2"]
-    assert ("ammoRocketHE", 20, None) in gifts["2"]
-    # 3º Nil: caja de comida T4 + Mega Crush
-    assert ("questRewardT4FoodBundle", 1, None) in gifts["3"]
-    assert ("drinkCanMegaCrush", 10, None) in gifts["3"]
+    # Cada puesto recibe exactamente los objetos de su fila en REWARDS (así el test no se rompe
+    # cada vez que se ajustan las cantidades).
+    for rank, target in [(1, "1"), (2, "2"), (3, "3")]:
+        expected = {(it.item, it.count, it.quality) for it in REWARDS[rank]}
+        assert expected <= set(gifts[target])
     # y se anuncia el podio, con el aviso de que el loot cae al suelo
     announcement = " ".join(s.text for s in collector.of(Say))
     assert "[PREMIOS]" in announcement

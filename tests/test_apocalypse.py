@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from sevendays_bot.commands import PrivateMessage, Say, SpawnZombie
+from sevendays_bot.commands import PrivateMessage, Say, SpawnSupply, SpawnZombie
 from sevendays_bot.domain.apocalypse import ApocalypseDirector
 from sevendays_bot.domain.bloodmoon import BloodMoonTracker
 from sevendays_bot.domain.events import BloodMoonEnded, BloodMoonStarted
@@ -70,7 +70,7 @@ def build(bus, db, collector):
         registry = PlayerRegistry()
         director = ApocalypseDirector(bus, cfg, db, registry=registry)
         director.register()
-        collector.watch(SpawnZombie, Say, PrivateMessage)
+        collector.watch(SpawnZombie, SpawnSupply, Say, PrivateMessage)
         return director, registry
 
     return _build
@@ -404,12 +404,111 @@ async def test_an_unrelated_rejection_does_not_touch_the_catalog(bus, build):
 
 
 async def test_the_excluded_zombies_stay_out(bus, build):
-    """El screamer llama a más zombis, lo que pelea contra nuestro propio tope."""
+    """Lo que esté en APOCALYPSE_EXCLUDE no llega nunca al catálogo."""
     director, _ = build(apocalypse_exclude=frozenset({"zombiescreamer"}))
     await bus.publish(EntityType(index=90, name="zombieScreamer"))
     await bus.publish(EntityType(index=61, name="zombieArlene"))
 
     assert set(director.catalog.values()) == {"zombieArlene"}
+
+
+async def test_extra_entities_join_the_pool_even_though_they_are_not_zombies(bus, build):
+    """Los animales zombi se llaman `animalZombie*` y el huargo no es un no-muerto siquiera,
+    así que la regla del prefijo `zombie` no los ve. Entran por nombre exacto."""
+    director, _ = build(
+        apocalypse_extra_entities=frozenset({"animalzombiebear", "animaldirewolf"})
+    )
+    for i, name in enumerate(["animalZombieBear", "animalDireWolf", "zombieArlene"]):
+        await bus.publish(EntityType(index=150 + i, name=name))
+
+    assert set(director.catalog.values()) == {
+        "animalZombieBear", "animalDireWolf", "zombieArlene",
+    }
+
+
+async def test_extra_entities_match_exactly_so_no_trader_or_vehicle_gets_in(bus, build):
+    """El riesgo real de abrir la puerta a los `animal*`.
+
+    El catálogo del servidor no son solo zombis: trae traders, vehículos, torretas y las cajas
+    de Twitch. Si esta lista se comparara por subcadena como la de exclusión, un token como
+    "animalBear" arrastraría a `animalBearSmall`, y algo como "Supply" invocaría cajas de botín
+    en plena horda. Por eso aquí el nombre tiene que coincidir entero.
+    """
+    # `animalBear` es prefijo de `animalBearSmall`, y ese es justo el par que distingue una
+    # comparación exacta de una por subcadena. Con `animalZombieBear` el test pasaría con las
+    # dos implementaciones y no probaría nada.
+    director, _ = build(apocalypse_extra_entities=frozenset({"animalbear"}))
+    for i, name in enumerate([
+        "animalBear",         # el único que pedimos
+        "animalBearSmall",    # el cachorro NO, aunque contenga el nombre entero
+        "animalZombieBear",   # tampoco: tiene "animalBear"… pero no empieza igual
+        "npcTraderJen",
+        "vehicleMinibike",
+        "TwitchAction_SupplyAmmo1",
+        "junkTurretGun",
+    ]):
+        await bus.publish(EntityType(index=200 + i, name=name))
+
+    assert set(director.catalog.values()) == {"animalBear"}
+
+
+async def test_exclude_still_overrules_an_extra_entity(bus, build):
+    """Cuando las dos listas se contradicen gana la que invoca menos: es la regla D8."""
+    director, _ = build(
+        apocalypse_extra_entities=frozenset({"animalzombiebear"}),
+        apocalypse_exclude=frozenset({"animalzombiebear"}),
+    )
+    await bus.publish(EntityType(index=152, name="animalZombieBear"))
+    await bus.publish(EntityType(index=61, name="zombieArlene"))
+
+    assert set(director.catalog.values()) == {"zombieArlene"}
+
+
+async def test_the_default_extra_entities_are_the_bear_and_the_dire_wolf(bus, build):
+    """Lo que el dueño del servidor pidió: oso zombi y lobo huargo, y nada más.
+
+    Los otros animales zombi del catálogo (perro, jabalí y sobre todo los buitres, que VUELAN
+    por encima de las defensas) se dejaron fuera a propósito.
+    """
+    from sevendays_bot.config import DEFAULT_EXTRA_ENTITIES
+
+    extra = frozenset(
+        t.strip().casefold() for t in DEFAULT_EXTRA_ENTITIES.split(",") if t.strip()
+    )
+    director, _ = build(apocalypse_extra_entities=extra)
+    for i, name in enumerate([
+        "animalZombieBear", "animalDireWolf",
+        "animalZombieDog", "animalZombieBoar",
+        "animalZombieVulture", "animalZombieVultureRadiated",
+    ]):
+        await bus.publish(EntityType(index=250 + i, name=name))
+
+    assert set(director.catalog.values()) == {"animalZombieBear", "animalDireWolf"}
+
+
+async def test_by_default_only_the_bee_ranchers_are_excluded(bus, build):
+    """Los ranchers sueltan enjambres de abejas al morir y son la única exclusión pedida.
+
+    Este test existe porque una vez se coló `zombieScreamer` en la lista por defecto y las
+    screamers desaparecieron de las hordas durante un apocalipsis entero sin que nada fallara:
+    la exclusión es silenciosa por diseño. Si alguien vuelve a añadir una familia a
+    DEFAULT_EXCLUDED, que sea a propósito y no de copiar un ejemplo.
+    """
+    from sevendays_bot.config import DEFAULT_EXCLUDED
+
+    excluded = frozenset(t.strip().casefold() for t in DEFAULT_EXCLUDED.split(",") if t.strip())
+    director, _ = build(apocalypse_exclude=excluded)
+    for i, name in enumerate([
+        "zombieScreamer", "zombieScreamerFeral", "zombieScreamerCharged",
+        "zombieDemolition", "zombieArlene",
+        "zombieRancher", "zombieRancherFeral",  # los de las abejas: los únicos fuera
+    ]):
+        await bus.publish(EntityType(index=400 + i, name=name))
+
+    assert set(director.catalog.values()) == {
+        "zombieScreamer", "zombieScreamerFeral", "zombieScreamerCharged",
+        "zombieDemolition", "zombieArlene",
+    }
 
 
 async def test_exclude_matches_by_substring_so_one_token_drops_a_whole_family(bus, build):
@@ -516,3 +615,57 @@ async def test_an_apocalypse_without_spawn_points_says_so(bus, db, build, collec
 
     assert not collector.of(SpawnZombie)
     assert "No hay puntos de spawn" in " ".join(s.text for s in collector.of(Say))
+
+
+# ── suministros al terminar el apocalipsis ────────────────────────────────────
+
+
+def apocalypse_ended(*, apocalypse: bool = True) -> BloodMoonEnded:
+    from datetime import UTC, datetime
+
+    report = HordeStats(day=21, started_at=datetime.now(UTC), seed={}).build_report(
+        datetime.now(UTC), apocalypse=apocalypse
+    )
+    return BloodMoonEnded(report=report)
+
+
+async def test_supply_drops_one_crate_at_each_spawn_point(bus, db, build, collector):
+    director, _ = build()
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+    await db.set_spawn_point(2, BASE, set_by="Albert")
+
+    await bus.publish(apocalypse_ended())
+    await director.drain()
+
+    supplies = collector.of(SpawnSupply)
+    assert {s.position for s in supplies} == {GATE, BASE}
+    assert "Suministros soltados" in " ".join(s.text for s in collector.of(Say))
+
+
+async def test_no_supply_after_a_normal_horde(bus, db, build, collector):
+    director, _ = build()
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+
+    await bus.publish(apocalypse_ended(apocalypse=False))
+    await director.drain()
+
+    assert not collector.of(SpawnSupply)
+
+
+async def test_no_supply_when_disabled(bus, db, build, collector):
+    director, _ = build(apocalypse_supply_enabled=False)
+    await db.set_spawn_point(1, GATE, set_by="Albert")
+
+    await bus.publish(apocalypse_ended())
+    await director.drain()
+
+    assert not collector.of(SpawnSupply)
+
+
+async def test_no_supply_without_spawn_points(bus, db, build, collector):
+    director, _ = build()  # no points configured
+
+    await bus.publish(apocalypse_ended())
+    await director.drain()
+
+    assert not collector.of(SpawnSupply)

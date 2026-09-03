@@ -31,7 +31,7 @@ import random
 import re
 
 from ..bus import EventBus
-from ..commands import PrivateMessage, Say, SpawnZombie
+from ..commands import PrivateMessage, Say, SpawnSupply, SpawnZombie
 from ..config import Config
 from ..models import Position
 from ..storage.db import Database
@@ -74,6 +74,7 @@ class ApocalypseDirector:
         self._reported_zombies: int | None = None
         self._spawned_since_report = 0
         self._spawn_task: asyncio.Task | None = None
+        self._supply_task: asyncio.Task | None = None
         self._spawned_this_horde = 0
         self._max_spawned_zombies: int | None = None
         self._at_cap = False
@@ -97,15 +98,25 @@ class ApocalypseDirector:
 
         Anything that isn't a zombie is dropped right here, so a numeric index for a trader or
         a vehicle never even enters the pool we choose from.
+
+        The one door out of that rule is `apocalypse_extra_entities`, which admits named
+        entities the `zombie` prefix misses — the zombie animals are all called `animalZombie*`,
+        and the dire wolf isn't undead at all. It is an exact-name allowlist precisely because
+        this catalog also holds traders, vehicles and Twitch loot crates: a loose match here
+        would spawn a minibike into the horde.
         """
-        if not entity.is_zombie:
-            return
         name = entity.name.casefold()
+        extra = {n.casefold() for n in self._cfg.apocalypse_extra_entities}
+        if not entity.is_zombie and name not in extra:
+            return
         # Substring match, so one exclude token kills a whole family: `zombieRancher` drops
         # zombieRancher, zombieRancherFeral, ...Radiated, ...Charged, ...Infernal at once.
         if any(token in name for token in self._cfg.apocalypse_exclude):
             return
-        if allowed := self._cfg.apocalypse_zombies:
+        # `apocalypse_zombies` narrows the *zombie* pool; it has no say over the extras, which
+        # are already an explicit by-name choice. Exclude, above, still overrules both — when
+        # the two lists disagree, the one that spawns less wins.
+        if (allowed := self._cfg.apocalypse_zombies) and name not in extra:
             if name not in allowed:
                 return
         self._catalog[entity.index] = entity.name
@@ -215,6 +226,11 @@ class ApocalypseDirector:
             return
 
         if text == TEST_COMMAND:
+            # Gated on its own: unlike the other two, this one actually spawns an entity into
+            # the world. On a server where only point-setting should be possible, it's off.
+            if not self._cfg.apocalypse_test_enabled:
+                await self._tell(entry, "El comando de prueba esta desactivado.")
+                return
             await self._spawn_one_now(entry)
             return
 
@@ -366,8 +382,40 @@ class ApocalypseDirector:
     async def _announce(self, text: str) -> None:
         await self._bus.publish(Say(text=text, color=self._cfg.color_bloodmoon))
 
-    async def on_horde_ended(self, _: BloodMoonEnded) -> None:
+    async def on_horde_ended(self, event: BloodMoonEnded) -> None:
         await self.stop()
+        if event.report.apocalypse and self._cfg.apocalypse_supply_enabled:
+            # Off the reader loop's stack: spacing the drops means small sleeps, and the
+            # reader shouldn't sit blocked for them (same reasoning as the reward manager).
+            self._supply_task = asyncio.create_task(self._drop_supplies())
+
+    async def _drop_supplies(self) -> None:
+        """One supply crate at each spawn point, when the apocalypse ends (as the ranking
+        posts). Verified caveat: `sc_General` despawns after a few seconds, so it's meant for
+        players who are already at the point, not a treasure hunt."""
+        try:
+            points = await self._db.get_spawn_points()
+            if not points:
+                return
+            for i, point in enumerate(points.values()):
+                if i:
+                    # Spaced like the gives: a burst of spawnentityat can lose commands.
+                    await asyncio.sleep(self._cfg.apocalypse_spawn_interval)
+                await self._bus.publish(SpawnSupply(position=point))
+            log.info("APOCALIPSIS: %d suministros soltados en los puntos de spawn", len(points))
+            await self._announce(
+                "[APOCALIPSIS] Suministros soltados en los puntos del apocalipsis. "
+                "Corred a por ellos."
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - a supply hiccup must not take down the bot
+            log.exception("Falló el soltado de suministros")
+
+    async def drain(self) -> None:
+        """Wait for a pending supply drop. Used by the tests; harmless in production."""
+        if self._supply_task is not None:
+            await asyncio.gather(self._supply_task, return_exceptions=True)
 
     async def stop(self) -> None:
         task, self._spawn_task = self._spawn_task, None

@@ -105,6 +105,22 @@ class GiveItem:
 
 
 @dataclass(frozen=True, slots=True)
+class SpawnSupply:
+    """Spawn a supply crate at a position (`spawnentityat <entity> <x> <y> <z>`).
+
+    A separate command from `SpawnZombie` on purpose: the crate is deliberately NOT a zombie,
+    so it can't share the `is_zombie` guard. The entity name comes from config
+    (`apocalypse_supply_entity`, verified against the server), not from player input.
+
+    Verified caveat: `spawnentityat sc_General` DOES spawn the crate, but the game's air-drop
+    manager doesn't register it ("not in the list"), and it despawns after a few seconds — fine
+    for whoever's standing on the point, tight for anyone who has to run there.
+    """
+
+    position: Position
+
+
+@dataclass(frozen=True, slots=True)
 class RequestEntityList:
     """Ask for an `le` right now.
 
